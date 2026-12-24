@@ -1,0 +1,54 @@
+<!DOCTYPE html>
+<html lang="it">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <!-- la pagina può parlare soltanto con Dropbox e con sé stessa -->
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; connect-src https://api.dropboxapi.com https://content.dropboxapi.com; base-uri 'none'; form-action 'none'">
+  <meta name="referrer" content="no-referrer">
+  <meta name="robots" content="noindex">
+  <meta name="theme-color" content="#325ac2">
+  <title>ComputoPro</title>
+  <link rel="icon" href="logo.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="stile.css">
+</head>
+<body>
+  <header>
+    <img src="logo.svg" alt="" width="36" height="36">
+    <h1>ComputoPro</h1>
+    <button id="esci" class="leggero" hidden>Esci</button>
+  </header>
+  <main>
+    <p id="messaggio" role="status" hidden></p>
+
+    <section id="configura" hidden>
+      <h2>Manca la chiave dell'app</h2>
+      <p>Nella console di Dropbox, alla voce «Redirect URIs», scrivi esattamente questo indirizzo:</p>
+      <p><code id="ritorno"></code></p>
+      <p>Poi scrivi la «App key» nel file <code>config.js</code> e pubblicalo di nuovo.</p>
+    </section>
+
+    <section id="accesso" hidden>
+      <h2>Collega il telefono</h2>
+      <p>L'app può solo leggere, e solo nella sua cartella: il resto del tuo Dropbox non è visibile.</p>
+      <button id="accedi" class="pieno">Accedi a Dropbox</button>
+    </section>
+
+    <section id="file" hidden>
+      <div class="testata">
+        <h2>Progetti</h2>
+        <button id="aggiorna" class="leggero">Aggiorna</button>
+      </div>
+      <ul id="elenco"></ul>
+      <p id="vuoto" hidden>Nessun file <code>.mobile.json</code> nella cartella dell'app.</p>
+    </section>
+
+    <section id="contenuto" hidden>
+      <h2 id="titolo-file"></h2>
+      <pre id="json"></pre>
+    </section>
+  </main>
+  <footer id="versione"></footer>
+  <script type="module" src="app.js"></script>
+</body>
+</html>

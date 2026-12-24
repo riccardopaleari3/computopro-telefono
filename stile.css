@@ -1,0 +1,69 @@
+/* Colori in un solo posto: il blu è quello del programma (app/stampa/stile.py, ACCENTO). */
+:root {
+  --accento: #325ac2;
+  --su-accento: #ffffff;
+  --sfondo: #f4f6fa;
+  --riquadro: #ffffff;
+  --testo: #1f2733;
+  --tenue: #5b6675;
+  --linea: #dce1ea;
+  --errore: #b42318;
+  --errore-sfondo: #fdecea;
+}
+
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+
+body {
+  margin: 0;
+  background: var(--sfondo);
+  color: var(--testo);
+  font: 16px/1.5 system-ui, Roboto, "Segoe UI", sans-serif;
+  overflow-wrap: anywhere;   /* i nomi lunghi vanno a capo, mai tagliati */
+}
+
+header {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 12px 16px;
+  background: var(--riquadro);
+  border-bottom: 1px solid var(--linea);
+}
+h1 { flex: 1; margin: 0; font-size: 20px; }
+h2 { margin: 0 0 8px; font-size: 18px; }
+
+main { max-width: 720px; margin: 0 auto; padding: 16px; }
+section {
+  margin-bottom: 16px;
+  padding: 16px;
+  background: var(--riquadro);
+  border: 1px solid var(--linea);
+  border-radius: 12px;
+}
+.testata { display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px; }
+.testata h2 { margin: 0; }
+
+button { min-height: 48px; padding: 0 16px; border: 0; border-radius: 10px; font: inherit; cursor: pointer; }
+button:disabled { opacity: .55; cursor: default; }
+button:focus-visible { outline: 3px solid var(--accento); outline-offset: 2px; }
+.pieno { width: 100%; background: var(--accento); color: var(--su-accento); font-weight: 600; }
+.leggero { background: transparent; color: var(--accento); font-weight: 600; }
+
+ul { margin: 0; padding: 0; list-style: none; }
+li + li { border-top: 1px solid var(--linea); }
+li button {
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  padding: 12px 0;
+  background: transparent;
+  color: inherit;
+  text-align: left;
+}
+li span, footer { color: var(--tenue); font-size: 14px; }
+
+#messaggio { margin: 0 0 16px; padding: 12px 16px; border-radius: 10px; background: var(--riquadro); }
+#messaggio.errore { background: var(--errore-sfondo); color: var(--errore); }
+pre { margin: 0; font-size: 13px; white-space: pre-wrap; }
+footer { padding: 0 16px 24px; text-align: center; }
