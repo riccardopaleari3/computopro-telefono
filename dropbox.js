@@ -1,10 +1,11 @@
 // Collegamento con Dropbox: accesso OAuth con PKCE (senza server e senza segreti), elenco e lettura dei file.
-import { CHIAVE_APP, ESTENSIONE, PERMESSI } from "./config.js";
+import { CHIAVE_APP, ESTENSIONE, ESTENSIONE_COMPRESSA, PERMESSI } from "./config.js";
 
 const URL_ACCESSO = "https://www.dropbox.com/oauth2/authorize";
 const URL_GETTONE = "https://api.dropboxapi.com/oauth2/token";
 const URL_API = "https://api.dropboxapi.com/2/";
 const URL_CONTENUTI = "https://content.dropboxapi.com/2/";
+const URL_AVVISI = "https://notify.dropboxapi.com/2/files/list_folder/longpoll";
 
 const MEMORIA_ACCESSO = "computopro.dropbox";          // resta sul telefono finché non si esce
 const MEMORIA_VERIFICA = "computopro.dropbox.verifica"; // serve solo durante l'accesso
@@ -13,7 +14,13 @@ const MEMORIA_VERIFICA = "computopro.dropbox.verifica"; // serve solo durante l'
 let gettone = null;
 let scadenza = 0;
 
-export class ErroreDropbox extends Error {}
+/** `tipo`: "offline" (manca la rete), "accesso" (bisogna accedere di nuovo) oppure "altro". */
+export class ErroreDropbox extends Error {
+  constructor(testo, tipo = "altro") {
+    super(testo);
+    this.tipo = tipo;
+  }
+}
 
 /** L'indirizzo a cui Dropbox rimanda dopo l'accesso: deve essere identico a quello scritto nella console. */
 export function indirizzoRitorno() {
@@ -96,7 +103,7 @@ async function invia(url, opzioni) {
   try {
     return await fetch(url, { cache: "no-store", ...opzioni });
   } catch {
-    throw new ErroreDropbox("Dropbox non risponde: controlla la connessione a Internet.");
+    throw new ErroreDropbox("Dropbox non risponde: controlla la connessione a Internet.", "offline");
   }
 }
 
@@ -109,7 +116,7 @@ async function chiediGettone(campi) {
   if (!risposta.ok) {
     if (dati.error === "invalid_grant") {
       dimentica();
-      throw new ErroreDropbox("L'accesso è scaduto o è stato revocato: accedi di nuovo.");
+      throw new ErroreDropbox("L'accesso è scaduto o è stato revocato: accedi di nuovo.", "accesso");
     }
     throw new ErroreDropbox(`Accesso non riuscito (${risposta.status}): ${dati.error_description || dati.error || "?"}`);
   }
@@ -122,7 +129,7 @@ async function chiediGettone(campi) {
 async function chiama(url, intestazioni, corpo, riprova = true) {
   if (!gettone || Date.now() >= scadenza) {
     const accesso = leggiAccesso();
-    if (!accesso) throw new ErroreDropbox("Devi prima accedere a Dropbox.");
+    if (!accesso) throw new ErroreDropbox("Devi prima accedere a Dropbox.", "accesso");
     await chiediGettone({ grant_type: "refresh_token", refresh_token: accesso.rinnovo });
   }
   const risposta = await invia(url, {
@@ -141,8 +148,8 @@ async function chiama(url, intestazioni, corpo, riprova = true) {
   throw new ErroreDropbox(`Errore di Dropbox (${risposta.status}): ${testo.slice(0, 300)}`);
 }
 
-/** I file dei progetti nella cartella dell'app, dal più recente. */
-export async function elencaFile() {
+/** I file dei progetti nella cartella dell'app ({nome, id, rev, modificato}) e il segnalibro per attendere i cambiamenti. */
+export async function elenca() {
   const json = { "Content-Type": "application/json" };
   let pagina = await (await chiama(URL_API + "files/list_folder", json, JSON.stringify({ path: "" }))).json();
   const voci = [...pagina.entries];
@@ -151,9 +158,30 @@ export async function elencaFile() {
     pagina = await (await chiama(URL_API + "files/list_folder/continue", json, corpo)).json();
     voci.push(...pagina.entries);
   }
-  return voci
-    .filter((v) => v[".tag"] === "file" && v.name.toLowerCase().endsWith(ESTENSIONE))
-    .sort((a, b) => b.server_modified.localeCompare(a.server_modified));
+  const file = voci
+    .filter((v) => v[".tag"] === "file"
+      && [ESTENSIONE, ESTENSIONE_COMPRESSA].some((e) => v.name.toLowerCase().endsWith(e)))
+    .map((v) => ({ nome: v.name, id: v.id, rev: v.rev, modificato: v.server_modified }));
+  return { file, cursore: pagina.cursor };
+}
+
+/** Aspetta che Dropbox segnali un cambiamento nella cartella. true: qualcosa è cambiato; false: tempo scaduto. */
+export async function attendiCambi(cursore, secondi, segnale) {
+  let risposta;
+  try {
+    risposta = await fetch(URL_AVVISI, {
+      method: "POST", cache: "no-store", signal: segnale, headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ cursor: cursore, timeout: secondi }),
+    });
+  } catch (errore) {
+    if (errore.name === "AbortError") return false;      // app in secondo piano: nessun problema
+    throw new ErroreDropbox("Dropbox non risponde: controlla la connessione a Internet.", "offline");
+  }
+  if (risposta.status === 409) return true;              // il segnalibro non vale più: si rilegge tutto l'elenco
+  if (!risposta.ok) throw new ErroreDropbox(`Errore di Dropbox (${risposta.status}).`);
+  const esito = await risposta.json();
+  if (esito.backoff) await new Promise((fatto) => setTimeout(fatto, esito.backoff * 1000));
+  return esito.changes;
 }
 
 /** Legge un file e lo restituisce già interpretato come JSON. */
@@ -162,11 +190,26 @@ export async function leggiFile(id) {
   const argomento = JSON.stringify({ path: id })
     .replace(/[\u007f-\uffff]/g, (c) => "\\u" + c.charCodeAt(0).toString(16).padStart(4, "0"));
   const risposta = await chiama(URL_CONTENUTI + "files/download", { "Dropbox-API-Arg": argomento });
-  const testo = await risposta.text();
+  let byte;
   try {
+    byte = new Uint8Array(await risposta.arrayBuffer());
+  } catch {
+    throw new ErroreDropbox("La connessione si è interrotta durante la lettura.", "offline");
+  }
+  return decifra(byte);
+}
+
+/** Dai byte del file (anche compresso) al suo contenuto. Lancia SyntaxError se non è un JSON leggibile. */
+export async function decifra(byte) {
+  try {
+    // i file compressi si riconoscono dai primi due byte (gzip): li apre il browser stesso
+    const compresso = byte[0] === 0x1f && byte[1] === 0x8b;
+    const testo = compresso
+      ? await new Response(new Blob([byte]).stream().pipeThrough(new DecompressionStream("gzip"))).text()
+      : new TextDecoder().decode(byte);
     return JSON.parse(testo);
   } catch {
-    throw new ErroreDropbox("Il file non è un JSON valido.");
+    throw new SyntaxError("Il file non è un JSON leggibile.");
   }
 }
 

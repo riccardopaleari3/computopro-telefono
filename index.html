@@ -2,53 +2,27 @@
 <html lang="it">
 <head>
   <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <!-- la pagina può parlare soltanto con Dropbox e con sé stessa -->
-  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; connect-src https://api.dropboxapi.com https://content.dropboxapi.com; base-uri 'none'; form-action 'none'">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; manifest-src 'self'; worker-src 'self'; connect-src https://api.dropboxapi.com https://content.dropboxapi.com https://notify.dropboxapi.com; base-uri 'none'; form-action 'none'">
   <meta name="referrer" content="no-referrer">
   <meta name="robots" content="noindex">
-  <meta name="theme-color" content="#325ac2">
+  <meta name="theme-color" content="#ffffff">
   <title>ComputoPro</title>
+  <link rel="manifest" href="manifest.webmanifest">
   <link rel="icon" href="logo.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="icona-192.png">
   <link rel="stylesheet" href="stile.css">
 </head>
 <body>
-  <header>
-    <img src="logo.svg" alt="" width="36" height="36">
-    <h1>ComputoPro</h1>
-    <button id="esci" class="leggero" hidden>Esci</button>
-  </header>
-  <main>
-    <p id="messaggio" role="status" hidden></p>
-
-    <section id="configura" hidden>
-      <h2>Manca la chiave dell'app</h2>
-      <p>Nella console di Dropbox, alla voce «Redirect URIs», scrivi esattamente questo indirizzo:</p>
-      <p><code id="ritorno"></code></p>
-      <p>Poi scrivi la «App key» nel file <code>config.js</code> e pubblicalo di nuovo.</p>
-    </section>
-
-    <section id="accesso" hidden>
-      <h2>Collega il telefono</h2>
-      <p>L'app può solo leggere, e solo nella sua cartella: il resto del tuo Dropbox non è visibile.</p>
-      <button id="accedi" class="pieno">Accedi a Dropbox</button>
-    </section>
-
-    <section id="file" hidden>
-      <div class="testata">
-        <h2>Progetti</h2>
-        <button id="aggiorna" class="leggero">Aggiorna</button>
-      </div>
-      <ul id="elenco"></ul>
-      <p id="vuoto" hidden>Nessun file <code>.mobile.json</code> nella cartella dell'app.</p>
-    </section>
-
-    <section id="contenuto" hidden>
-      <h2 id="titolo-file"></h2>
-      <pre id="json"></pre>
-    </section>
+  <header id="testata" class="testata"><h1>ComputoPro</h1></header>
+  <button id="stato" class="stato" type="button" title="Controlla adesso" hidden><i aria-hidden="true"></i><span id="stato-testo" role="status"></span></button>
+  <div id="avviso" class="avviso-app" role="alert" hidden></div>
+  <main id="schermata" class="schermata ingresso uno">
+    <p class="vuoto">Apro l'app… Se resta ferma qui, ricarica la pagina tra qualche minuto.</p>
   </main>
-  <footer id="versione"></footer>
+  <nav id="schede" class="schede" aria-label="Schermate" hidden></nav>
+  <dialog id="scelta" aria-label="Cambia progetto"></dialog>
   <script type="module" src="app.js"></script>
 </body>
 </html>
