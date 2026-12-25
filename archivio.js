@@ -62,3 +62,49 @@ export class Archivio {
     this.db = null;
   }
 }
+
+const FOTO = "foto";       // un elemento per foto: identificativo -> JPEG in base64
+
+/** Le foto delle quantità non ancora arrivate a ComputoPro. Stanno in un archivio a parte e, con l'app aperta, anche in memoria:
+ *  così si disegnano e si spediscono senza attese. */
+export class ArchivioFoto {
+  constructor(nome = "computopro-foto") {
+    this.nome = nome;
+    this.db = null;
+    this.tutte = new Map();
+  }
+
+  /** Legge le foto conservate, togliendo quelle che nessuna bozza usa più. */
+  async carica(usate) {
+    const richiesta = indexedDB.open(this.nome, 1);
+    richiesta.onupgradeneeded = () => richiesta.result.createObjectStore(FOTO);
+    this.db = await promessa(richiesta);
+    this.db.onversionchange = () => this.chiudi();
+    const deposito = this.db.transaction(FOTO).objectStore(FOTO);
+    const [chiavi, dati] = await Promise.all([promessa(deposito.getAllKeys()), promessa(deposito.getAll())]);
+    chiavi.forEach((k, i) => this.tutte.set(k, dati[i]));
+    await this.togli(chiavi.filter((k) => !usate.has(k)));
+  }
+
+  leggi(id) {
+    return this.tutte.get(id) ?? null;
+  }
+
+  async metti(id, dati) {
+    if (!this.db) throw new Error("L'archivio delle foto non è disponibile.");
+    await promessa(this.db.transaction(FOTO, "readwrite").objectStore(FOTO).put(dati, id));
+    this.tutte.set(id, dati);
+  }
+
+  async togli(ids) {
+    for (const id of ids) {
+      this.tutte.delete(id);
+      if (this.db) await promessa(this.db.transaction(FOTO, "readwrite").objectStore(FOTO).delete(id));
+    }
+  }
+
+  chiudi() {
+    this.db?.close();
+    this.db = null;
+  }
+}

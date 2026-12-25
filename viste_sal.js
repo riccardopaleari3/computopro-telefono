@@ -2,10 +2,12 @@
 // (Il contesto e ciò che si restituisce sono spiegati all'inizio di viste.js; le bozze stanno in proposte.js.)
 import { barra, codice, coppia, coppie, h, icona, pillola, punto, ricerca, riquadro, scelte, vuoto } from "./elementi.js";
 import { contiene, data, euro, leggiNumero, numero, percento, quando, um, valore } from "./formato.js";
-import { bersaglio, conBozza, finoA } from "./proposte.js";
+import { FOTO_PER_SAL, LATO_FOTO, QUALITA_FOTO } from "./config.js";
+import { bersaglio, compilate, conBozza, finoA } from "./proposte.js";
 
 const seDiverso = (x, riga) => (x ? riga : null);
 const quantitaSal = (r, x) => (r.in_percentuale ? percento(x, 2) : `${numero(x)} ${um(r.um)}`);
+const nFoto = (n) => (n === 1 ? "1 foto" : `${n} foto`);
 const nVoci = (n) => (n === 1 ? "1 voce" : `${n} voci`);
 
 function totaliSal(t) {
@@ -30,11 +32,19 @@ function barraSal(r) {
 function schedaSalVoce(r, href, attiva) {
   return h("a.voce-sal", { href, "aria-current": attiva ? "true" : null },
     h("p.voce-codice", null, codice(r.codice), r.tipo === "corpo" ? pillola("a corpo") : null, r.scritta ? pillola("dal telefono", "avviso") : null,
+      r.annotata?.nota.trim() || r.nota ? pillola("nota") : null,
+      r.annotata?.foto.length || r.n_foto ? pillola(nFoto((r.annotata?.foto.length ?? 0) + (r.n_foto ?? 0))) : null,
       r.oltre ? pillola("oltre il contratto", "errore") : null, r.errore ? pillola("errore", "errore") : null),
     h("p.voce-testo", null, r.descrizione),
     h("p.nota", null, `Contratto ${quantitaSal(r, r.contratto)}`
       + (r.precedente ? ` · SAL precedenti ${quantitaSal(r, r.precedente)}` : "")),
     h("div.sal-riga", null, barraSal(r), h("strong", null, r.questo ? "+" + quantitaSal(r, r.questo) : percento(r.avanzamento))));
+}
+
+/** La nota e le foto già arrivate a ComputoPro: le foto si guardano sul PC. */
+function giaSulPc(r) {
+  return !r.nota && !r.n_foto ? null : riquadro("Dal cantiere", r.nota ? h("p.descrizione", null, r.nota) : null,
+    r.n_foto ? h("p.nota", null, `${nFoto(r.n_foto)} su ComputoPro`) : null);
 }
 
 function dettaglioSalVoce(r, numeroSal) {
@@ -43,6 +53,7 @@ function dettaglioSalVoce(r, numeroSal) {
     h("p.descrizione", null, r.descrizione), barraSal(r),
     h("p.nota", null, `${percento(r.avanzamento)} del contratto`),
     r.errore ? h("p.testo-errore", null, r.errore) : null),
+  giaSulPc(r),
   riquadro("Quantità", coppie(coppia("Contratto", quantitaSal(r, r.contratto)),
     coppia("SAL precedenti", quantitaSal(r, r.precedente)), coppia(`SAL ${numeroSal}`, quantitaSal(r, r.questo), true),
     coppia("Eseguito in tutto", quantitaSal(r, r.cumulata)), coppia("Residuo", quantitaSal(r, r.residua)))),
@@ -77,7 +88,7 @@ function avvisoEsito({ d, proposte }, b) {
 function invitoInserimento(ctx, b) {
   const { d, base } = ctx;
   if (!d.sorgente.id || !d.voci.length && !d.sal.elenco.length) return null;
-  const t = bersaglio(d), n = b ? Object.keys(b.valori).length : 0;
+  const t = bersaglio(d), n = compilate(b).length;
   const testo = n ? `Continua il SAL ${b.numero}` : t.nuovo ? `Nuovo SAL ${t.numero}` : `Inserisci quantità nel SAL ${t.numero}`;
   return h("section.riquadro.inserimento", null,
     n ? h("p", null, h("strong", null, nVoci(n) + " dal telefono. "), statoInvio(b)[1]) : null,
@@ -139,10 +150,64 @@ function campoQuantita(ctx, r0, dopo) {
     anteprima];
 }
 
+// ======================================================================== note e foto ===
+/** La foto rimpicciolita, in base64. Ridisegnandola si perdono i dati nascosti, compresa la posizione. */
+async function riduci(file) {
+  const immagine = await createImageBitmap(file);
+  const scala = Math.min(1, LATO_FOTO / Math.max(immagine.width, immagine.height));
+  const tela = h("canvas", { width: Math.round(immagine.width * scala), height: Math.round(immagine.height * scala) });
+  tela.getContext("2d").drawImage(immagine, 0, 0, tela.width, tela.height);
+  immagine.close();
+  return tela.toDataURL("image/jpeg", QUALITA_FOTO).split(",")[1];
+}
+
+function noteEFoto(ctx, r0, dopo) {
+  const { d, proposte, nomeSal, ridisegna } = ctx;
+  const x = proposte.di(d)?.cantiere?.[r0.voce] ?? { nota: "", foto: [] };
+  const errore = h("p.testo-errore", { role: "alert" });
+  const nota = h("textarea", { id: "nota-voce", rows: 2, maxlength: 1000, placeholder: "Per esempio: spostato il pozzetto di 2 m",
+    oninput: () => {
+      errore.textContent = proposte.scriviCantiere(d, nomeSal, r0.voce, { nota: nota.value }) ? ""
+        : "Il telefono non riesce a conservare la nota: libera un po' di spazio.";
+      dopo();
+    } }, x.nota);
+  const scegli = h("input", { type: "file", accept: "image/*", multiple: true, hidden: true, "aria-label": "Scegli le foto",
+    onchange: async () => {
+      const file = [...scegli.files];
+      tasto.disabled = true;
+      tasto.lastChild.textContent = "Preparo le foto…";
+      let problema = "";
+      for (const f of file) {
+        if (proposte.quanteFoto(d) >= FOTO_PER_SAL) {
+          problema = `Al massimo ${FOTO_PER_SAL} foto per volta: invia queste, poi aggiungi le altre.`;
+          break;
+        }
+        try {
+          await proposte.aggiungiFoto(d, nomeSal, r0.voce, await riduci(f));
+        } catch {
+          problema = `Non riesco ad aggiungere «${f.name}»: forse il telefono è pieno, oppure non è una foto.`;
+        }
+      }
+      navigator.storage?.persist?.();
+      ridisegna();
+      if (problema) alert(problema);
+    } });
+  const tasto = h("button.leggero", { type: "button", onclick: () => scegli.click() }, h("span", null, x.foto.length ? "Aggiungi altre foto" : "Aggiungi foto"));
+  return h("section.riquadro.modulo", null, h("h2", null, "Note e foto"),
+    r0.nota || r0.n_foto ? h("p.nota", null, `Già su ComputoPro: ${[r0.nota, r0.n_foto ? nFoto(r0.n_foto) : ""].filter(Boolean).join(" · ")}`) : null,
+    h("label", null, "Nota su questa voce (facoltativa)", nota), errore,
+    x.foto.length ? h("ul.foto", null, x.foto.map((f, i) => h("li", null,
+      h("img", { src: `data:image/jpeg;base64,${proposte.foto.leggi(f.id) ?? ""}`, alt: `Foto ${i + 1}` }),
+      h("button.togli-foto", { type: "button", "aria-label": `Togli la foto ${i + 1}`, onclick: () => {
+        if (confirm("Tolgo questa foto?")) proposte.togliFoto(d, nomeSal, r0.voce, f.id);
+      } }, icona("chiudi"))))) : null,
+    scegli, tasto);
+}
+
 function pannelloInvio(ctx, t, voci, b) {
   const { d, base, proposte, app, nomeSal, daFile } = ctx;
-  const scritte = voci.map((r) => conBozza(r, b)).filter((r) => r.scritta);
-  const perse = Object.keys(b?.valori ?? {}).length - scritte.length;
+  const scritte = voci.map((r) => conBozza(r, b)).filter((r) => r.scritta || r.annotata);
+  const perse = compilate(b).length - scritte.length;
   const [stato, testoStato] = b ? statoInvio(b) : ["bozza", ""];
   const problema = h("p.testo-errore", { role: "alert" }, b?.problema);
   if (!scritte.length) {
@@ -193,10 +258,11 @@ function pannelloInvio(ctx, t, voci, b) {
       h("ul.incluse", null, scritte.map((r) => h("li", null, h("a", { href: `${base}/sal/inserisci/voce/${encodeURIComponent(r.voce)}` },
         h("p.voce-codice", null, codice(r.codice), r.oltre ? pillola("oltre il contratto", "errore") : null),
         h("p", null, r.descrizione),
-        h("div.conto", null, h("span", null, "In questo SAL"), h("strong", null, quantitaSal(r, r.questo))))))),
+        r.scritta ? h("div.conto", null, h("span", null, "In questo SAL"), h("strong", null, quantitaSal(r, r.questo))) : null,
+        r.annotata ? h("p.nota", null, [r.annotata.nota.trim(), r.annotata.foto.length ? nFoto(r.annotata.foto.length) : ""].filter(Boolean).join(" · ")) : null)))),
       perse > 0 ? h("p.testo-errore", null, `${nVoci(perse)} non più nel contratto: non si inviano.`) : null,
       h("div.conto.totale", null, h("span", null, "Importo provvisorio di queste voci"),
-        h("strong", null, euro(scritte.reduce((s, r) => s + r.importo_sal, 0)))),
+        h("strong", null, euro(scritte.reduce((s, r) => s + (r.scritta ? r.importo_sal : 0), 0)))),
       h("p.nota", null, "Senza ribasso, sicurezza, ritenuta e IVA: l'importo del SAL lo calcola ComputoPro.")),
     h("section.riquadro.modulo", null,
       h("h2", null, daFile ? "Manda le quantità" : "Invia a ComputoPro"),
@@ -217,7 +283,7 @@ function vistaInserimento(ctx) {
   const { d, base, parti, memoria, ridisegna, proposte } = ctx;
   const t = bersaglio(d), b = proposte.di(d), qui = `${base}/sal/inserisci`;
   const f = memoria.sal;
-  const n = () => Object.keys(proposte.di(d)?.valori ?? {}).length;
+  const n = () => compilate(proposte.di(d)).length;
   if (b && b.numero !== t.numero && (n() || b.inOnda)) {       // intanto sul PC quel SAL è stato emesso o eliminato
     return { titolo: `SAL ${b.numero}`, su: `${base}/sal`, dettaglio: null, elenco: [avvisoEsito(ctx, b), h("section.riquadro", null,
       h("h2", null, "Questa bozza non vale più"),
@@ -236,7 +302,7 @@ function vistaInserimento(ctx) {
   let visibili = [];
   const riempi = () => {
     const bozza = proposte.di(d);
-    visibili = t.voci.map((r) => conBozza(r, bozza)).filter((r) => (!f.soloScritte || r.scritta) && (!f.testoInserisci
+    visibili = t.voci.map((r) => conBozza(r, bozza)).filter((r) => (!f.soloScritte || r.scritta || r.annotata) && (!f.testoInserisci
       || contiene(`${r.codice} ${r.descrizione} ${nomeCat(categorie.get(r.categoria))}`, f.testoInserisci)));
     let ultima;
     lista.replaceChildren(...visibili.flatMap((r) => {
@@ -262,6 +328,7 @@ function vistaInserimento(ctx) {
     dettaglio: voce ? [
       h("section.riquadro", null, h("p.voce-codice", null, codice(voce.codice), voce.tipo === "corpo" ? pillola("a corpo") : null),
         h("p.descrizione", null, voce.descrizione), campoQuantita(ctx, voce, riempi)),
+      noteEFoto(ctx, voce, riempi),
       h("div.azioni", null, h("a.pulsante.leggero", { href: qui }, "Fatto"),
         prossima ? h("a.pulsante", { href: `${qui}/voce/${encodeURIComponent(prossima.voce)}` }, "Voce successiva", icona("avanti")) : null)]
       : pannelloInvio(ctx, t, t.voci, b),

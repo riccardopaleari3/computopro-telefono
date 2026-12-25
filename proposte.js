@@ -3,6 +3,8 @@
 // e applica le quantità, e l'esito torna al telefono. Il SAL vero lo calcola e lo emette sempre ComputoPro.
 // Da un progetto aperto da un file l'invio non passa da Dropbox: si prepara un file da condividere («prepara») e la conferma
 // arriva riaprendo il progetto aggiornato («riscontra»).
+// A ogni voce si possono aggiungere una nota e delle foto («cantiere» nella bozza): le foto stanno in ArchivioFoto, qui solo i nomi.
+import { ArchivioFoto } from "./archivio.js";
 import { CARTELLA_RICEVUTI, ESTENSIONE_CONDIVISA, ESTENSIONE_PROPOSTA, VERSIONE_APP } from "./config.js";
 
 const MEMORIA = "computopro.bozze";              // {identificativo del progetto: bozza}
@@ -32,12 +34,16 @@ export function conBozza(r, bozza) {
   const questo = scritta ? bozza.valori[r.voce] ?? 0 : r.questo;
   const cumulata = r.precedente + questo;
   return {
-    ...r, scritta, questo, cumulata, residua: r.contratto - cumulata,
+    ...r, scritta, annotata: bozza?.cantiere?.[r.voce] ?? null, questo, cumulata, residua: r.contratto - cumulata,
     avanzamento: r.contratto ? (cumulata / r.contratto) * 100 : cumulata ? 100 : 0,
     oltre: cumulata > r.contratto + Math.max(POCO, Math.abs(r.contratto) * 1e-9),
     importo_sal: questo * (r.in_percentuale ? r.importo_contratto / 100 : r.prezzo),
   };
 }
+
+/** Le voci della bozza: con una quantità, una nota o delle foto. */
+export const compilate = (b) => [...new Set([...Object.keys(b?.valori ?? {}), ...Object.keys(b?.cantiere ?? {})])];
+const fotoDi = (b) => Object.values(b?.cantiere ?? {}).flatMap((x) => x.foto);
 
 /** La quantità di questo SAL che porta la voce alla percentuale `n` del contratto; null se è già oltre. */
 export function finoA(r, n) {
@@ -67,14 +73,25 @@ const oggi = () => {
 // ==================================================================================== le bozze ===
 export class Proposte {
   /** `dropbox`: carica, leggiProposta; `avvisa()`: qualcosa è cambiato; `ricontrolla()`: riguarda Dropbox tra poco. */
-  constructor(dropbox, avvisa = () => {}, ricontrolla = () => {}, memoria = localStorage) {
-    Object.assign(this, { dropbox, avvisa, ricontrolla, memoria });
+  constructor(dropbox, avvisa = () => {}, ricontrolla = () => {}, memoria = localStorage, foto = new ArchivioFoto()) {
+    Object.assign(this, { dropbox, avvisa, ricontrolla, memoria, foto });
     this.bozze = {};
     this.spedizione = null;
     try {
       const lette = JSON.parse(memoria.getItem(MEMORIA));
       if (lette && typeof lette === "object" && !Array.isArray(lette)) this.bozze = lette;
     } catch { /* niente bozze */ }
+  }
+
+  /** All'avvio: le foto delle bozze. Senza, l'app funziona lo stesso (non se ne possono aggiungere). */
+  async caricaFoto() {
+    try {
+      await this.foto.carica(new Set(Object.values(this.bozze).flatMap(fotoDi).map((f) => f.id)));
+    } catch { /* lo dirà aggiungendone una */ }
+  }
+
+  scartaFoto(foto) {
+    this.foto.togli(foto.map((f) => f.id)).catch(() => { /* si tolgono al prossimo avvio */ });
   }
 
   /** false se il telefono non riesce a conservarle: chi scrive deve saperlo. */
@@ -100,18 +117,19 @@ export class Proposte {
     const b = this.bozze[d.sorgente.id];
     if (!b) return null;
     b.valori = riallinea(b.valori, bersaglio(d).voci);
+    if (b.cantiere) b.cantiere = riallinea(b.cantiere, bersaglio(d).voci);
     return b;
   }
 
   daInviare() {
-    return Object.values(this.bozze).some((b) => !["inviata", "condivisa"].includes(b.stato) && Object.keys(b.valori).length > 0);
+    return Object.values(this.bozze).some((b) => !["inviata", "condivisa"].includes(b.stato) && compilate(b).length > 0);
   }
 
   /** La bozza su cui scrivere: quella che c'è oppure una nuova. Ogni modifica dopo l'invio richiede un nuovo invio. */
   modifica(d, nomeFile, cambi) {
     const t = bersaglio(d);
     let b = this.di(d);
-    if (!b || (!Object.keys(b.valori).length && !b.inOnda && b.numero !== t.numero)) {
+    if (!b || (!compilate(b).length && !b.inOnda && b.numero !== t.numero)) {
       const caso = crypto.getRandomValues(new Uint8Array(4));
       b = this.bozze[d.sorgente.id] = {
         id: [...caso].map((x) => x.toString(16).padStart(2, "0")).join(""), progetto: d.sorgente.id,
@@ -130,7 +148,42 @@ export class Proposte {
     return this.modifica(d, nomeFile, { valori });
   }
 
+  /** La nota e le foto di una voce ({nota, foto: [{id, quando}]}). */
+  scriviCantiere(d, nomeFile, voce, cambi) {
+    const tutte = { ...(this.di(d)?.cantiere ?? {}) };
+    const x = { nota: "", foto: [], ...tutte[voce], ...cambi };
+    if (x.nota.trim() || x.foto.length) tutte[voce] = x;
+    else delete tutte[voce];
+    return this.modifica(d, nomeFile, { cantiere: tutte });
+  }
+
+  quanteFoto(d) {
+    return fotoDi(this.di(d)).length;
+  }
+
+  /** Una foto già rimpicciolita (JPEG in base64). Lancia un errore se il telefono non riesce a conservarla. */
+  async aggiungiFoto(d, nomeFile, voce, dati) {
+    const id = [...crypto.getRandomValues(new Uint8Array(8))].map((x) => x.toString(16).padStart(2, "0")).join("");
+    await this.foto.metti(id, dati);
+    const foto = [...(this.di(d)?.cantiere?.[voce]?.foto ?? []), { id, quando: new Date().toISOString() }];
+    if (!this.scriviCantiere(d, nomeFile, voce, { foto })) throw new Error("Il telefono non ha più spazio.");
+  }
+
+  togliFoto(d, nomeFile, voce, id) {
+    const foto = this.di(d).cantiere[voce].foto;
+    this.scartaFoto(foto.filter((f) => f.id === id));
+    this.scriviCantiere(d, nomeFile, voce, { foto: foto.filter((f) => f.id !== id) });
+    this.avvisa();
+  }
+
+  /** Quello che era nella bozza è nel progetto: si ricomincia da vuoto. */
+  svuotaBozza(b) {
+    this.scartaFoto(fotoDi(b));
+    Object.assign(b, { valori: {}, cantiere: {}, nota: "" });
+  }
+
   elimina(d) {
+    this.scartaFoto(fotoDi(this.bozze[d.sorgente.id]));
     delete this.bozze[d.sorgente.id];
     this.salva();
     this.avvisa();
@@ -139,12 +192,13 @@ export class Proposte {
   chiudiEsito(d) {
     const b = this.di(d);
     if (b) b.esito = null;
-    if (b && !Object.keys(b.valori).length && !b.inOnda) delete this.bozze[d.sorgente.id];
+    if (b && !compilate(b).length && !b.inOnda) delete this.bozze[d.sorgente.id];
     this.salva();
     this.avvisa();
   }
 
   svuota() {
+    this.scartaFoto(Object.values(this.bozze).flatMap(fotoDi));
     this.bozze = {};
     try { this.memoria.removeItem(MEMORIA); } catch { /* non c'è altro da fare */ }
   }
@@ -162,7 +216,17 @@ export class Proposte {
       formato: "computopro-sal", schema: 1, id: b.id, inviata: new Date().toISOString(), app: VERSIONE_APP, autore: autore.trim(),
       nota: b.nota.trim(), progetto: { id: d.sorgente.id, nome: d.generali.nome || "", file: d.sorgente.file || "" },
       sal: { numero: t.numero, nuovo: t.nuovo, data: b.data }, voci,
+      cantiere: t.voci.filter((r) => b.cantiere?.[r.voce]).map((r) => ({
+        voce: r.voce, codice: r.codice, descrizione: r.descrizione, nota: b.cantiere[r.voce].nota.trim(), foto: b.cantiere[r.voce].foto,
+      })),
     };
+  }
+
+  /** Il testo del file, con le foto dentro. Nella bozza restano solo i loro nomi: la memoria del telefono è poca. */
+  testo(pacco) {
+    return JSON.stringify({ ...pacco, cantiere: (pacco.cantiere ?? []).map((x) => ({
+      ...x, foto: x.foto.map((f) => ({ quando: f.quando, dati: this.foto.leggi(f.id) })).filter((f) => f.dati),
+    })) }, null, 1);
   }
 
   /** Il file con le quantità da dare a chi usa ComputoPro: {nome, testo, fatto()}; `fatto` si chiama quando è stato condiviso o
@@ -174,7 +238,7 @@ export class Proposte {
     const pacco = uguale ? b.pacco : this.componi(d, b, autore);
     return {
       nome: `SAL dal telefono - ${b.file.replace(/[\\/:*?"<>|]/g, "_")} - ${b.id}${ESTENSIONE_CONDIVISA}`,
-      testo: JSON.stringify(pacco, null, 1),
+      testo: this.testo(pacco),
       fatto: () => {
         Object.assign(b, { stato: "condivisa", problema: "", esito: null, pacco, inviata: pacco.inviata,
           condivisa: `${pacco.id}@${pacco.inviata}` });
@@ -190,7 +254,10 @@ export class Proposte {
     if (!b?.condivisa || !d.sal.ricevuti.includes(b.condivisa)) return;
     b.condivisa = null;
     b.esito = { stato: "accettata", motivo: "", quando: d.sorgente.modificato || d.generato, numero: b.numero };
-    if (b.stato === "condivisa") Object.assign(b, { stato: "bozza", valori: {}, nota: "" });      // (se no è già cambiata)
+    if (b.stato === "condivisa") {                     // (se no è già cambiata)
+      this.svuotaBozza(b);
+      b.stato = "bozza";
+    }
     this.salva();
     this.avvisa();
   }
@@ -218,7 +285,7 @@ export class Proposte {
       const pacco = b.pacco;
       const nome = `SAL dal telefono - ${b.file} - ${b.id}${ESTENSIONE_PROPOSTA}`;
       try {
-        await this.dropbox.carica("/" + nome, JSON.stringify(pacco));
+        await this.dropbox.carica("/" + nome, this.testo(pacco));
         Object.assign(b, { inOnda: nome, inviata: pacco.inviata });
         if (b.stato === "coda" && b.pacco === pacco) b.stato = "inviata";        // (nel frattempo si può aver scritto altro)
       } catch (errore) {
@@ -244,7 +311,7 @@ export class Proposte {
       const accettata = esito.stato === "accettata";
       b.inOnda = null;
       b.esito = { stato: accettata ? "accettata" : "rifiutata", motivo: String(esito.motivo || ""), quando: esito.quando, numero: b.numero };
-      if (accettata && b.stato === "inviata") Object.assign(b, { valori: {}, nota: "" });
+      if (accettata && b.stato === "inviata") this.svuotaBozza(b);
       if (b.stato === "inviata") b.stato = "bozza";
       this.bozze[chiave] = b;
       this.salva();

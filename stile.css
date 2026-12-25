@@ -285,6 +285,11 @@ button.pericolo { border-color: var(--rosso); color: var(--rosso); }
 .rapidi { display: flex; flex-wrap: wrap; gap: 8px; margin: 6px 0 10px; }
 .rapidi .scelta { flex: 1 1 60px; justify-content: center; padding: 0 8px; }
 button:disabled { opacity: .5; cursor: default; }
+.foto { display: grid; grid-template-columns: repeat(auto-fill, minmax(96px, 1fr)); gap: 8px; margin-top: 12px; padding: 0; list-style: none; }
+.foto li { position: relative; aspect-ratio: 1; }
+.foto img { width: 100%; height: 100%; border-radius: 12px; object-fit: cover; background: var(--vuoto-barra); }
+.togli-foto { position: absolute; top: 0; right: 0; display: grid; place-items: center; width: 44px; height: 44px; border: 0; background: none; color: #fff; }
+.togli-foto .icona { box-sizing: content-box; padding: 4px; border-radius: 50%; background: var(--notte); }
 .modulo label { display: block; margin-top: 12px; color: var(--tenue); font-size: 14px; }
 .modulo input, .modulo textarea { display: block; width: 100%; min-height: 48px; margin-top: 4px; padding: 10px 14px; border: 1px solid var(--linea); border-radius: 12px; background: var(--riquadro); color: var(--testo); font: 16px/1.4 inherit; font-family: inherit; }
 .modulo .testo-errore { margin-top: 10px; }

@@ -413,7 +413,7 @@ async function avvia() {
   } catch (errore) {
     messaggioAccesso = errore.message;
   }
-  await sincronia.carica();
+  await Promise.all([sincronia.carica(), proposte.caricaFoto()]);
   let ultimo = null;
   try { ultimo = localStorage.getItem(ULTIMO); } catch { /* si parte dall'elenco */ }
   if (!location.hash && ultimo && sincronia.file.get(ultimo)?.stato === "ok") {

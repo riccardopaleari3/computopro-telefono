@@ -18,9 +18,13 @@ export const ESTENSIONE_PROPOSTA = ".sal.json";
 // Le stesse quantità quando si condividono come file: Chrome su Android non lascia condividere i .json, i .txt sì.
 export const ESTENSIONE_CONDIVISA = ".sal.txt";
 export const CARTELLA_RICEVUTI = "SAL ricevuti";
+// Le foto di cantiere si rimpiccioliscono prima di conservarle: partono in fretta e non contengono la posizione del telefono.
+export const LATO_FOTO = 1600;
+export const QUALITA_FOTO = 0.8;
+export const FOTO_PER_SAL = 40;           // ComputoPro ne accetta 100 (proposte_sal.py)
 
 // Se cambi un file dell'app aumenta questo numero QUI e in sw.js: i telefoni si accorgono così della versione nuova.
-export const VERSIONE_APP = "1.3";
+export const VERSIONE_APP = "1.4";
 // La versione più recente del file dei progetti (vedi SCHEMA_MOBILE.md) che questa app sa leggere.
 export const SCHEMA_CONOSCIUTO = 1;
 
