@@ -24,7 +24,7 @@ export const QUALITA_FOTO = 0.8;
 export const FOTO_PER_SAL = 40;           // ComputoPro ne accetta 100 (proposte_sal.py)
 
 // Se cambi un file dell'app aumenta questo numero QUI e in sw.js: i telefoni si accorgono così della versione nuova.
-export const VERSIONE_APP = "1.4";
+export const VERSIONE_APP = "1.5";
 // La versione più recente del file dei progetti (vedi SCHEMA_MOBILE.md) che questa app sa leggere.
 export const SCHEMA_CONOSCIUTO = 1;
 

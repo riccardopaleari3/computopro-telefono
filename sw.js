@@ -1,6 +1,6 @@
 // Tiene sul telefono i file dell'app, così si apre anche senza rete. I progetti non passano di qui: stanno in IndexedDB
 // (archivio.js). Quando cambia un file dell'app aumenta VERSIONE, uguale a VERSIONE_APP in config.js.
-const VERSIONE = "1.4";
+const VERSIONE = "1.5";
 const PREFISSO = "computopro-";
 const DEPOSITO = PREFISSO + VERSIONE;
 const FILE = ["index.html", "stile.css", "app.js", "archivio.js", "config.js", "dati.js", "dropbox.js", "elementi.js",
