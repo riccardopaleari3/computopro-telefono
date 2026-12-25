@@ -251,6 +251,7 @@ function pannelloInvio(ctx, t, voci, b) {
     h(app.puoCondividere() ? "button.leggero" : "button.pieno", { type: "button", onclick: () => manda(true) }, "Scarica il file")]
     : app.puoInviare() ? h("button.pieno", { type: "button", disabled: !pronto, onclick: invia },
       pronto ? b.inOnda ? "Invia di nuovo" : "Invia" : stato === "coda" ? "In partenza…" : "Inviato")
+      : app.ospite() ? h("p", null, "Il tuo invito permette solo di consultare. Per inviare le quantità chiedi un invito nuovo: quelle scritte restano qui.")
       : [h("p", null, "Per inviare serve un permesso in più di Dropbox: accedi di nuovo. Le quantità scritte restano qui."),
         h("button.pieno", { type: "button", onclick: app.accedi }, "Accedi a Dropbox")];
   return [

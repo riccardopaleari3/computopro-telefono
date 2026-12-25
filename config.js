@@ -27,7 +27,7 @@ export const FOTO_PER_SAL = 40;           // ComputoPro ne accetta 100 (proposte
 export const INDIRIZZO_ACCESSI = "https://computopro-accessi-default-rtdb.europe-west1.firebasedatabase.app";
 
 // Se cambi un file dell'app aumenta questo numero QUI e in sw.js: i telefoni si accorgono così della versione nuova.
-export const VERSIONE_APP = "1.6";
+export const VERSIONE_APP = "1.7";
 // La versione più recente del file dei progetti (vedi SCHEMA_MOBILE.md) che questa app sa leggere.
 export const SCHEMA_CONOSCIUTO = 1;
 

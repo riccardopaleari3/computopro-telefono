@@ -341,6 +341,9 @@ dialog { width: min(560px, calc(100vw - 24px)); max-height: 80dvh; margin-top: 1
 dialog::backdrop { background: rgb(15 42 74 / .45); }
 dialog .testa { align-items: center; }
 dialog .tasto { margin-right: -6px; }
+.qr { display: block; width: min(300px, 100%); margin: 12px auto; border-radius: 12px; }
+.modulo label.spunta { display: flex; align-items: center; gap: 10px; min-height: 48px; color: var(--testo); font-size: 16px; }
+.modulo label.spunta input { width: 22px; min-height: 22px; margin: 0; padding: 0; }
 
 /* sul telefono in verticale e sui tablet ogni riga della tabella ne occupa due: il nome e, sotto, i tre importi */
 @media (max-width: 1099.9px) {

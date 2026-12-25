@@ -5,6 +5,7 @@ import { nomeProgetto } from "./dati.js";
 import * as dropbox from "./dropbox.js";
 import { h, icona, vuoto } from "./elementi.js";
 import { ora, quando } from "./formato.js";
+import { gestisciInviti, leggiInvito, mostraInvito, riceviInvito } from "./inviti.js";
 import { Presenza } from "./presenza.js";
 import { Proposte } from "./proposte.js";
 import { DA_FILE, Sincronia } from "./sincronia.js";
@@ -73,7 +74,7 @@ function testoStato() {
     case "corso": return "Controllo Dropbox…";
     case "ok": return `Aggiornato ${dati}`;
     case "offline": return c ? `Offline · dati aggiornati ${dati}` : "Offline";
-    case "accesso": return "Devi accedere di nuovo a Dropbox";
+    case "accesso": return dropbox.ospite() ? "L'invito non vale più" : "Devi accedere di nuovo a Dropbox";
     case "errore": return sincronia.messaggio || "Aggiornamento non riuscito";
     default: return c ? `Dati aggiornati ${dati}` : "";
   }
@@ -97,6 +98,8 @@ function rigaStato() {
 function mostraStato() {
   rigaStato();
   const avviso = versioneNuova ? ["È pronta una versione nuova dell'app.", "Ricarica", () => location.reload()]
+    : !dropbox.collegato() && sincronia.daDropbox() && dropbox.ospite() ? ["L'invito non vale più: questi dati non si aggiornano. Chiedine uno nuovo.",
+      "Scollega", () => azioni.esci()]
     : !dropbox.collegato() && sincronia.daDropbox() ? ["Il collegamento con Dropbox è scaduto: questi dati non si aggiornano.",
       "Accedi", accedi] : null;
   el("avviso").hidden = !avviso;
@@ -227,15 +230,16 @@ function disegnaIngresso(r, f) {
   const progetti = sincronia.progetti();
   if (!dropbox.collegato() && !progetti.length) {
     testata({ titolo: "ComputoPro" });
-    el("schermata").replaceChildren(pannello("elenco", h("section.riquadro", null, h("h2", null, "Collega il telefono"),
-      h("p", null, "Accedi con lo stesso account Dropbox del PC. L'app vede solo la sua cartella: il resto del tuo Dropbox "
-        + "non è visibile."),
-      messaggioAccesso ? h("p.testo-errore", { role: "alert" }, messaggioAccesso) : null,
-      CHIAVE_APP ? h("button.pieno", { type: "button", onclick: accedi }, "Accedi a Dropbox")
-        : h("p.testo-errore", null, "Manca la App key nel file config.js.")),
-    h("section.riquadro", null, h("h2", null, "Hai ricevuto un progetto?"),
-      h("p", null, "Se qualcuno lo ha condiviso con te, apri il suo file «.mobile.json»: non serve accedere."),
-      tastoApri())));
+    el("schermata").replaceChildren(pannello("elenco",
+      messaggioAccesso ? h("p.riquadro.testo-errore", { role: "alert" }, messaggioAccesso) : null,
+      h("section.riquadro", null, h("h2", null, "I progetti sono di un'altra persona"),
+        h("p", null, "Chiedile un invito: inquadra il suo QR code con la fotocamera, oppure tocca il link che ti manda. Non ti serve un account."),
+        h("p.nota", null, "Hai ricevuto un file «.mobile.json»? Aprilo da qui."), tastoApri()),
+      h("section.riquadro", null, h("h2", null, "I progetti sono miei"),
+        h("p", null, "Accedi con lo stesso account Dropbox del PC. L'app vede solo la sua cartella: il resto del tuo Dropbox "
+          + "non è visibile."),
+        CHIAVE_APP ? h("button.leggero", { type: "button", onclick: () => accedi() }, "Accedi a Dropbox")
+          : h("p.testo-errore", null, "Manca la App key nel file config.js."))));
     return;
   }
   testata({ titolo: "Progetti" });
@@ -249,9 +253,10 @@ function disegnaIngresso(r, f) {
           h("p", null, "Sul PC apri ComputoPro, attiva «Pubblica a ogni salvataggio» in Strumenti ▸ Impostazioni e salva un progetto."))
           : h("section.riquadro", null, h("p.testo-errore", null, sincronia.messaggio || "I progetti non sono ancora sul telefono."),
             h("button.pieno", { type: "button", onclick: azioni.aggiorna }, "Riprova")),
+    azioni.puoInvitare() ? h("button.leggero", { type: "button", onclick: azioni.inviti }, "Invita una persona") : null,
     attesa && !progetti.length ? null : tastoApri(),
-    dropbox.collegato() ? h("button.leggero", { type: "button", onclick: azioni.esci }, "Esci da Dropbox")
-      : h("button.leggero", { type: "button", onclick: accedi }, "Accedi a Dropbox")));
+    dropbox.collegato() ? h("button.leggero", { type: "button", onclick: azioni.esci }, dropbox.ospite() ? "Scollega questo telefono" : "Esci da Dropbox")
+      : h("button.leggero", { type: "button", onclick: () => accedi() }, "Accedi a Dropbox")));
 }
 
 function apriScelta() {
@@ -366,6 +371,24 @@ async function accedi() {
   }
 }
 
+/** Un invito nell'indirizzo: si toglie subito da lì (è una chiave) e si chiede conferma. false se non c'era. */
+function accogliInvito() {
+  const invito = leggiInvito(location.hash);
+  if (!invito) return false;
+  history.replaceState(null, "", dropbox.indirizzoRitorno() + "#/progetti");
+  riceviInvito(el("inviti"), invito, async () => {
+    if (!proposte.nome() && invito.nome) proposte.ricordaNome(invito.nome);
+    messaggioAccesso = "";
+    sincronia.smetti();
+    await sincronia.inCorso;
+    location.hash = "#/progetti";
+    disegna();
+    navigator.storage?.persist?.();
+    sincronia.ascolta();
+  });
+  return true;
+}
+
 async function svuota() {
   sincronia.smetti();
   await sincronia.inCorso;
@@ -380,6 +403,9 @@ const azioni = {
   aggiorna: () => sincronia.aggiorna(),
   accedi: () => accedi(),
   collegato: () => dropbox.collegato(),
+  ospite: () => dropbox.ospite(),
+  puoInvitare: () => dropbox.collegato() && !dropbox.ospite(),
+  inviti: () => gestisciInviti(el("inviti")),
   apriFile: scegliFile,
   puoCondividere,
   mandaFile,
@@ -405,7 +431,9 @@ const azioni = {
     if (dropbox.collegato()) sincronia.ascolta();
   },
   async esci() {
-    if (!confirm("Esco da Dropbox e cancello tutti i progetti da questo telefono, anche quelli aperti da un file?"
+    if (!confirm((dropbox.ospite() ? "Scollego questo telefono e cancello tutti i progetti, anche quelli aperti da un file?"
+      : "Esco da Dropbox e cancello tutti i progetti da questo telefono, anche quelli aperti da un file?"
+        + (dropbox.inviti().length ? " Gli inviti che hai fatto restano validi: se non servono più, prima revocali." : ""))
       + (proposte.daInviare() ? " ATTENZIONE: ci sono quantità del SAL non ancora inviate, andranno perse." : ""))) return;
     await svuota();
     proposte.svuota();
@@ -439,7 +467,12 @@ async function avvia() {
   });
   el("file-scelto").addEventListener("change", (e) => apriScelto(e.target.files[0]));
   el("scelta").addEventListener("click", (e) => { if (e.target === el("scelta")) el("scelta").close(); });
-  addEventListener("hashchange", () => { el("scelta").close(); disegna(); });
+  el("inviti").addEventListener("click", (e) => { if (e.target === el("inviti")) el("inviti").close(); });
+  addEventListener("hashchange", () => {
+    el("scelta").close();
+    accogliInvito();
+    disegna();
+  });
   matchMedia("(max-width: 639.9px)").addEventListener("change", () => disegna());       // telefono girato
   el("accessi").addEventListener("close", () => { presenza.rimandato = true; });       // (se ha accettato non conta)
   addEventListener("online", () => { if (dropbox.collegato()) sincronia.aggiorna(); });
@@ -452,20 +485,25 @@ async function avvia() {
     presenza.mostra();
     if (dropbox.collegato()) sincronia.ascolta();
   });
+  let invito = null;                                                    // appena creato, se si torna da «Crea l'invito»
   try {
-    await dropbox.completaAccesso();
+    const esito = await dropbox.completaAccesso();
+    if (esito?.rinnovo) invito = esito;
   } catch (errore) {
     messaggioAccesso = errore.message;
   }
   await Promise.all([sincronia.carica(), proposte.caricaFoto()]);
   let ultimo = null;
   try { ultimo = localStorage.getItem(ULTIMO); } catch { /* si parte dall'elenco */ }
+  const invitato = accogliInvito();
   if (!location.hash && ultimo && sincronia.file.get(ultimo)?.stato === "ok") {
     history.replaceState(null, "", "#/progetti");                       // «indietro» porta all'elenco dei progetti
     location.hash = indirizzo(ultimo);
   }
   mostraStato();
   disegna();
+  if (invito) mostraInvito(el("inviti"), invito);
+  else if (messaggioAccesso && azioni.puoInvitare() && !invitato) gestisciInviti(el("inviti"), messaggioAccesso);
   if (dropbox.collegato()) {
     navigator.storage?.persist?.();                                     // chiede di non buttare la copia se manca spazio
     if (document.visibilityState !== "hidden") sincronia.ascolta();

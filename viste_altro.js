@@ -161,10 +161,14 @@ function vistaImpostazioni({ d, app, daFile, nomeFile }) {
       ? `Chi ha condiviso questo progetto vede che lo guardi, come «${accessi.nome}».` : "Chi ha condiviso questo progetto non vede quando lo guardi."),
     h("button.leggero", { type: "button", onclick: accessi.cambia }, accessi.attivi ? "Cambia nome" : "Fallo sapere"),
     accessi.attivi ? h("button.leggero", { type: "button", onclick: accessi.smetti }, "Non farlo più sapere") : null) : null,
+    app.puoInvitare() ? riquadro("Inviti", h("p", null, "Fai vedere i tuoi progetti a un'altra persona, sempre aggiornati, senza darle il tuo account."),
+      h("button.leggero", { type: "button", onclick: app.inviti }, "Invita una persona")) : null,
     riquadro("Dati sul telefono", h("p", null, "L'app tiene una copia dei progetti per aprirli anche senza rete. Se la cancelli, "
-      + "quelli del tuo Dropbox si scaricano di nuovo; quelli aperti da un file vanno riaperti."),
+      + "quelli in Dropbox si scaricano di nuovo; quelli aperti da un file vanno riaperti."),
     h("button.leggero", { type: "button", onclick: app.cancellaCopia }, "Cancella la copia sul telefono")),
-    !app.collegato() ? null : riquadro("Dropbox", h("p", null, "Uscendo si cancellano anche tutti i progetti da questo telefono. I file in Dropbox e sul "
+    !app.collegato() ? null : app.ospite() ? riquadro("Collegamento", h("p", null, "Questo telefono è collegato con un invito. Scollegandolo si cancellano "
+      + "tutti i progetti da qui; quelli di chi ti ha invitato restano dove sono."),
+    h("button.leggero.pericolo", { type: "button", onclick: app.esci }, "Scollega questo telefono")) : riquadro("Dropbox", h("p", null, "Uscendo si cancellano anche tutti i progetti da questo telefono. I file in Dropbox e sul "
       + "PC restano dove sono."), h("button.leggero.pericolo", { type: "button", onclick: app.esci }, "Esci da Dropbox"))] };
 }
 
@@ -180,7 +184,7 @@ function vistaInformazioni({ d, app, daFile }) {
       coppia(daFile ? "File creato" : "Inviato al telefono", quando(d.generato), false, "lunga"),
       daFile ? null : coppia("Ultimo controllo", app.controllato() ? quando(app.controllato()) : "—", false, "lunga"))),
     riquadro("Riservatezza", h("p", null, daFile ? "Il progetto resta su questo telefono e il file da cui l'hai aperto non cambia. "
-      + "Esce solo il file con le quantità del SAL, quando sei tu a condividerlo." : "I progetti passano solo tra il tuo Dropbox e questo telefono. L'app vede "
+      + "Esce solo il file con le quantità del SAL, quando sei tu a condividerlo." : (app.ospite() ? "I progetti arrivano dal Dropbox di chi ti ha invitato. L'app vede " : "I progetti passano solo tra il tuo Dropbox e questo telefono. L'app vede ")
       + "soltanto la sua cartella e non modifica i progetti: può solo inviare le quantità del SAL, che si controllano su ComputoPro."),
     app.accessi(d)?.attivi ? h("p", null, "Chi ha condiviso il progetto vede il tuo nome, quando lo apri, per quanto tempo e quale scheda guardi: puoi "
       + "smettere da Altro ▸ Impostazioni.") : null)] };

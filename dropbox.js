@@ -8,6 +8,8 @@ const URL_CONTENUTI = "https://content.dropboxapi.com/2/";
 const URL_AVVISI = "https://notify.dropboxapi.com/2/files/list_folder/longpoll";
 
 const MEMORIA_ACCESSO = "computopro.dropbox";          // resta sul telefono finché non si esce
+const MEMORIA_INVITI = "computopro.inviti";           // gli inviti fatti da questo telefono, per mostrarli o revocarli
+const MEMORIA_OSPITE = "computopro.ospite";           // «1»: questo telefono è entrato con un invito
 const MEMORIA_VERIFICA = "computopro.dropbox.verifica"; // serve solo durante l'accesso
 
 // Gettone di breve durata: resta in memoria, si rinnova da solo.
@@ -53,18 +55,24 @@ export function puoInviare() {
   return !!leggiAccesso()?.permessi?.includes(PERMESSO_INVIO);
 }
 
+/** Questo telefono è entrato con l'invito di un'altra persona? (resta vero anche dopo la revoca, per spiegare che cosa è successo) */
+export function ospite() {
+  return localStorage.getItem(MEMORIA_OSPITE) === "1";
+}
+
 function dimentica() {
   localStorage.removeItem(MEMORIA_ACCESSO);
   gettone = null;
   scadenza = 0;
 }
 
-/** Porta alla pagina di accesso di Dropbox. */
-export async function accedi() {
+/** Porta alla pagina di accesso di Dropbox. Con `invito` ({nome, invia}) al ritorno nasce una chiave a parte, per un'altra persona. */
+export async function accedi(invito = null) {
+  const permessi = invito && !invito.invia ? PERMESSI.filter((p) => p !== PERMESSO_INVIO) : PERMESSI;
   const verificatore = casuale(48);   // 64 caratteri
   const stato = casuale(16);
   const impronta = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(verificatore));
-  sessionStorage.setItem(MEMORIA_VERIFICA, JSON.stringify({ verificatore, stato }));
+  sessionStorage.setItem(MEMORIA_VERIFICA, JSON.stringify({ verificatore, stato, invito }));
   location.assign(URL_ACCESSO + "?" + new URLSearchParams({
     client_id: CHIAVE_APP,
     response_type: "code",
@@ -72,12 +80,13 @@ export async function accedi() {
     code_challenge_method: "S256",
     token_access_type: "offline",      // per non dover rifare l'accesso ogni poche ore
     redirect_uri: indirizzoRitorno(),
-    scope: PERMESSI.join(" "),
+    scope: permessi.join(" "),
     state: stato,
   }));
 }
 
-/** Al ritorno da Dropbox scambia il codice con l'accesso vero e proprio. Restituisce false se non era un ritorno. */
+/** Al ritorno da Dropbox scambia il codice con l'accesso vero e proprio. Restituisce false se non era un ritorno,
+ *  true dopo un accesso, l'invito appena creato se si era partiti da lì. */
 export async function completaAccesso() {
   const parametri = new URLSearchParams(location.search);
   if (!parametri.has("code") && !parametri.has("error")) return false;
@@ -94,18 +103,79 @@ export async function completaAccesso() {
     throw new ErroreDropbox(parametri.get("error") === "access_denied"
       ? "Accesso annullato." : "Dropbox ha rifiutato l'accesso: " + parametri.get("error"));
   }
-  const dati = await chiediGettone({
+  const dati = await scambia({
     grant_type: "authorization_code",
     code: parametri.get("code"),
     code_verifier: verifica.verificatore,
     redirect_uri: indirizzoRitorno(),
   });
+  const permessi = String(dati.scope ?? PERMESSI.join(" ")).split(" ");
+  if (verifica.invito) return nuovoInvito(verifica.invito, dati, permessi);
+  usaGettone(dati);
   localStorage.setItem(MEMORIA_ACCESSO, JSON.stringify({
-    chiave: CHIAVE_APP, rinnovo: dati.refresh_token, permessi: String(dati.scope ?? PERMESSI.join(" ")).split(" "),
+    chiave: CHIAVE_APP, rinnovo: dati.refresh_token, permessi, conto: dati.account_id,
   }));
+  localStorage.removeItem(MEMORIA_OSPITE);
   return true;
 }
 
+// ------------------------------------------------------------------------------ inviti ---
+export function inviti() {
+  try {
+    const elenco = JSON.parse(localStorage.getItem(MEMORIA_INVITI));
+    return Array.isArray(elenco) ? elenco : [];
+  } catch {
+    return [];
+  }
+}
+
+const salvaInviti = (elenco) => localStorage.setItem(MEMORIA_INVITI, JSON.stringify(elenco));
+
+/** La chiave appena ricevuta diventa un invito. L'accesso di questo telefono resta com'è. */
+async function nuovoInvito({ nome, invia: puo }, dati, permessi) {
+  const mio = leggiAccesso()?.conto;
+  let problema = "";
+  if (mio && dati.account_id && mio !== dati.account_id) {
+    problema = "L'invito non è stato creato: su Dropbox hai confermato con un account diverso da quello dei tuoi progetti.";
+  } else if (!puo && permessi.includes(PERMESSO_INVIO)) {
+    problema = "Dropbox ha dato all'invito più permessi del previsto: non è stato creato.";
+  }
+  if (problema) {
+    try { await revoca(dati.access_token); } catch { /* la chiave non è stata data a nessuno e non resta da nessuna parte */ }
+    throw new ErroreDropbox(problema);
+  }
+  const invito = { id: casuale(6), nome, invia: puo, creato: new Date().toISOString(), rinnovo: dati.refresh_token };
+  salvaInviti([...inviti(), invito]);
+  return invito;
+}
+
+/** Da questo momento la chiave di quell'invito non apre più niente. */
+export async function revocaInvito(id) {
+  const invito = inviti().find((i) => i.id === id);
+  if (!invito) return;
+  try {
+    await revoca((await scambia({ grant_type: "refresh_token", refresh_token: invito.rinnovo })).access_token);
+  } catch (errore) {
+    if (errore.tipo !== "accesso") throw errore;                         // (non valeva già più: basta toglierlo dall'elenco)
+  }
+  salvaInviti(inviti().filter((i) => i.id !== id));
+}
+
+async function revoca(token) {
+  const risposta = await invia(URL_API + "auth/token/revoke", { method: "POST", headers: { Authorization: "Bearer " + token } });
+  if (!risposta.ok && risposta.status !== 401) throw new ErroreDropbox(`Errore di Dropbox (${risposta.status}).`);
+}
+
+/** Collega questo telefono con l'invito ricevuto. */
+export function usaInvito({ rinnovo, invia: puo }) {
+  dimentica();
+  localStorage.setItem(MEMORIA_ACCESSO, JSON.stringify({
+    chiave: CHIAVE_APP, rinnovo, permessi: PERMESSI.filter((p) => puo || p !== PERMESSO_INVIO),
+  }));
+  localStorage.setItem(MEMORIA_OSPITE, "1");
+}
+
+// --------------------------------------------------------------------------- richieste ---
 async function invia(url, opzioni) {
   try {
     return await fetch(url, { cache: "no-store", ...opzioni });
@@ -114,7 +184,8 @@ async function invia(url, opzioni) {
   }
 }
 
-async function chiediGettone(campi) {
+/** Una richiesta di gettone, senza toccare l'accesso di questo telefono. */
+async function scambia(campi) {
   const risposta = await invia(URL_GETTONE, {
     method: "POST",
     body: new URLSearchParams({ client_id: CHIAVE_APP, ...campi }),
@@ -122,14 +193,17 @@ async function chiediGettone(campi) {
   const dati = await risposta.json().catch(() => ({}));
   if (!risposta.ok) {
     if (dati.error === "invalid_grant") {
-      dimentica();
-      throw new ErroreDropbox("L'accesso è scaduto o è stato revocato: accedi di nuovo.", "accesso");
+      throw new ErroreDropbox(ospite() ? "L'invito non vale più: chiedine uno nuovo."
+        : "L'accesso è scaduto o è stato revocato: accedi di nuovo.", "accesso");
     }
     throw new ErroreDropbox(`Accesso non riuscito (${risposta.status}): ${dati.error_description || dati.error || "?"}`);
   }
+  return dati;
+}
+
+function usaGettone(dati) {
   gettone = dati.access_token;
   scadenza = Date.now() + (dati.expires_in - 60) * 1000;   // un minuto di margine
-  return dati;
 }
 
 /** Una richiesta autorizzata; se il gettone non vale più lo rinnova e riprova una volta sola. */
@@ -137,7 +211,12 @@ async function chiama(url, intestazioni, corpo, riprova = true) {
   if (!gettone || Date.now() >= scadenza) {
     const accesso = leggiAccesso();
     if (!accesso) throw new ErroreDropbox("Devi prima accedere a Dropbox.", "accesso");
-    await chiediGettone({ grant_type: "refresh_token", refresh_token: accesso.rinnovo });
+    try {
+      usaGettone(await scambia({ grant_type: "refresh_token", refresh_token: accesso.rinnovo }));
+    } catch (errore) {
+      if (errore.tipo === "accesso") dimentica();
+      throw errore;
+    }
   }
   const risposta = await invia(url, {
     method: "POST", headers: { Authorization: "Bearer " + gettone, ...intestazioni }, body: corpo,
@@ -242,10 +321,11 @@ export async function decifra(byte) {
   }
 }
 
-/** Esce: revoca l'accesso su Dropbox (se c'è rete) e lo cancella dal telefono. */
+/** Esce: revoca l'accesso su Dropbox (se c'è rete) e lo cancella dal telefono. Un invito invece resta valido: lo revoca chi l'ha fatto. */
 export async function esci() {
   try {
-    await chiama(URL_API + "auth/token/revoke", {});
+    if (!ospite()) await chiama(URL_API + "auth/token/revoke", {});
   } catch { /* senza rete si cancella comunque l'accesso dal telefono */ }
   dimentica();
+  localStorage.removeItem(MEMORIA_OSPITE);
 }
