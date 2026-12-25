@@ -69,10 +69,10 @@ function avvisoEsito({ d, proposte }, b) {
     h("button.leggero", { type: "button", onclick: () => proposte.chiudiEsito(d) }, "Ho capito"));
 }
 
-/** In cima alla scheda SAL: riprende la bozza oppure ne comincia una. */
+/** In cima alla scheda SAL: riprende la bozza oppure ne comincia una. Un progetto aperto da un file si consulta soltanto. */
 function invitoInserimento(ctx, b) {
   const { d, base } = ctx;
-  if (!d.sorgente.id || !d.voci.length && !d.sal.elenco.length) return null;
+  if (ctx.soloLettura || !d.sorgente.id || !d.voci.length && !d.sal.elenco.length) return null;
   const t = bersaglio(d), n = b ? Object.keys(b.valori).length : 0;
   const testo = n ? `Continua il SAL ${b.numero}` : t.nuovo ? `Nuovo SAL ${t.numero}` : `Inserisci quantità nel SAL ${t.numero}`;
   return h("section.riquadro.inserimento", null,
@@ -252,8 +252,8 @@ export function vistaSal(ctx) {
   // indirizzi: sal · sal/<numero> · sal/<numero>/totali · sal/<numero>/voce/<id> · sal/inserisci…
   const { d, base, parti, memoria, ridisegna, proposte } = ctx;
   const f = memoria.sal ??= { testo: "", tutte: false };
-  if (parti[0] === "inserisci" && d.sorgente.id) return vistaInserimento(ctx);
-  const sal = d.sal.elenco, bozza = d.sorgente.id ? proposte.di(d) : null;
+  if (parti[0] === "inserisci" && d.sorgente.id && !ctx.soloLettura) return vistaInserimento(ctx);
+  const sal = d.sal.elenco, bozza = d.sorgente.id && !ctx.soloLettura ? proposte.di(d) : null;
   if (!sal.length) {
     return { titolo: "SAL", dettaglio: null, elenco: [avvisoEsito(ctx, bozza), invitoInserimento(ctx, bozza),
       vuoto("Questo progetto non ha ancora stati di avanzamento lavori.")] };

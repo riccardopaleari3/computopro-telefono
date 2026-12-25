@@ -11,12 +11,14 @@ export const PERMESSI = ["files.metadata.read", "files.content.read", PERMESSO_I
 // Vengono letti solo i file che finiscono così (i progetti molto grandi arrivano compressi con gzip).
 export const ESTENSIONE = ".mobile.json";
 export const ESTENSIONE_COMPRESSA = ".mobile.json.gz";
+// «Apri un file»: oltre questi byte non è di certo un progetto.
+export const LIMITE_FILE = 80 * 1024 * 1024;
 // Le quantità del SAL inviate dal telefono e la cartella in cui ComputoPro le mette dopo averle ricevute (proposte_sal.py).
 export const ESTENSIONE_PROPOSTA = ".sal.json";
 export const CARTELLA_RICEVUTI = "SAL ricevuti";
 
 // Se cambi un file dell'app aumenta questo numero QUI e in sw.js: i telefoni si accorgono così della versione nuova.
-export const VERSIONE_APP = "1.1";
+export const VERSIONE_APP = "1.2";
 // La versione più recente del file dei progetti (vedi SCHEMA_MOBILE.md) che questa app sa leggere.
 export const SCHEMA_CONOSCIUTO = 1;
 

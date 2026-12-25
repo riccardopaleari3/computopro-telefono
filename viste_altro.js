@@ -146,20 +146,24 @@ function vistaConfronto({ d, memoria, ridisegna }) {
 }
 
 // ============================================================= impostazioni e informazioni ===
-function vistaImpostazioni({ app }) {
+function vistaImpostazioni({ app, soloLettura, nomeFile }) {
   return { titolo: "Impostazioni", corpo: [
-    riquadro("Aggiornamento", h("p", null, app.testoStato()),
+    soloLettura ? riquadro("Questo progetto", h("p", null, "È aperto da un file: si consulta soltanto e non si aggiorna da solo. "
+      + "Quando chi lo ha condiviso lo modifica, apri di nuovo il file."),
+    h("button.pieno", { type: "button", onclick: app.apriFile }, "Apri la versione aggiornata"),
+    h("button.leggero", { type: "button", onclick: () => app.togli(nomeFile) }, "Togli dal telefono"))
+      : riquadro("Aggiornamento", h("p", null, app.testoStato()),
       h("button.pieno", { type: "button", onclick: app.aggiorna }, "Controlla adesso")),
     app.installabile() ? riquadro("Installazione", h("p", null, "Aggiungi ComputoPro alla schermata Home: si apre a schermo "
       + "intero, come le altre app."), h("button.pieno", { type: "button", onclick: app.installa }, "Installa l'app")) : null,
     riquadro("Dati sul telefono", h("p", null, "L'app tiene una copia dei progetti per aprirli anche senza rete. Se la cancelli, "
-      + "i progetti si scaricano di nuovo da Dropbox."),
+      + "quelli del tuo Dropbox si scaricano di nuovo; quelli aperti da un file vanno riaperti."),
     h("button.leggero", { type: "button", onclick: app.cancellaCopia }, "Cancella la copia sul telefono")),
-    riquadro("Dropbox", h("p", null, "Uscendo si cancella anche la copia dei progetti da questo telefono. I file in Dropbox e sul "
+    !app.collegato() ? null : riquadro("Dropbox", h("p", null, "Uscendo si cancellano anche tutti i progetti da questo telefono. I file in Dropbox e sul "
       + "PC restano dove sono."), h("button.leggero.pericolo", { type: "button", onclick: app.esci }, "Esci da Dropbox"))] };
 }
 
-function vistaInformazioni({ d, app }) {
+function vistaInformazioni({ d, app, soloLettura }) {
   return { titolo: "Informazioni", corpo: [
     h("section.riquadro.marchio", null, h("img", { src: "logo.svg", alt: "", width: 72, height: 72 }), h("h2", null, "ComputoPro"),
       h("p.nota", null, "App per il cantiere")),
@@ -168,9 +172,10 @@ function vistaInformazioni({ d, app }) {
       coppia("Salvato con", `${d.programma.nome || "ComputoPro"} ${d.programma.versione || ""}`))),
     riquadro("Questo progetto", coppie(coppia("File sul PC", d.sorgente.file || "—", false, "lunga"),
       coppia("Salvato", d.sorgente.modificato ? quando(d.sorgente.modificato) : "—", false, "lunga"),
-      coppia("Inviato al telefono", quando(d.generato), false, "lunga"),
-      coppia("Ultimo controllo", app.controllato() ? quando(app.controllato()) : "—", false, "lunga"))),
-    riquadro("Riservatezza", h("p", null, "I progetti passano solo tra il tuo Dropbox e questo telefono. L'app vede "
+      coppia(soloLettura ? "File creato" : "Inviato al telefono", quando(d.generato), false, "lunga"),
+      soloLettura ? null : coppia("Ultimo controllo", app.controllato() ? quando(app.controllato()) : "—", false, "lunga"))),
+    riquadro("Riservatezza", h("p", null, soloLettura ? "Il progetto resta su questo telefono: l'app non lo manda a nessuno e non "
+      + "modifica il file da cui l'hai aperto." : "I progetti passano solo tra il tuo Dropbox e questo telefono. L'app vede "
       + "soltanto la sua cartella e non modifica i progetti: può solo inviare le quantità del SAL, che si controllano su ComputoPro."))] };
 }
 
@@ -206,14 +211,14 @@ export function vistaAltro(contesto) {
 /** L'elenco dei progetti: la schermata iniziale e la tendina che si apre dal nome del progetto. */
 export function elencoProgetti(file, attuale, indirizzo, suScelta) {
   return h("div.lista", null, file.map((f) => {
-    const nome = f.dati?.generali.nome || f.nome.replace(/\.mobile\.json(\.gz)?$/i, "");
+    const nome = f.dati?.generali.nome || (f.etichetta ?? f.nome).replace(/\.mobile\.json(\.gz)?$/i, "");
     if (f.stato !== "ok") {
       return h("div.riquadro.progetto", null, h("strong", null, nome), h("p.testo-errore", null, f.motivo));
     }
     return h("a.riquadro.tocca.progetto", { href: indirizzo(f.nome), "aria-current": f.nome === attuale ? "true" : null,
       onclick: suScelta }, h("strong", null, nome),
     h("p.nota", null, "Salvato " + quando(f.dati.sorgente.modificato || f.modificato)),
-    h("p.nota", null, f.dati.sorgente.file || f.nome),
+    h("p.nota", null, (f.origine === "file" ? "Aperto da file · " : "") + (f.dati.sorgente.file || f.etichetta || f.nome)),
     h("p.cifra-media", null, euro(f.dati.totali.totale)));
   }));
 }

@@ -1,14 +1,17 @@
 // Tiene i progetti aggiornati: prima la copia sul telefono (subito, anche senza rete), poi Dropbox. Si scaricano solo i
-// file cambiati; con l'app aperta si aspetta l'avviso di Dropbox.
+// file cambiati; con l'app aperta si aspetta l'avviso di Dropbox. I progetti aperti con «Apri un file» stanno nella stessa copia,
+// ma Dropbox non li tocca: si aggiornano solo riaprendo il file.
 import { ATTESA_AVVISO_S, PAUSA_RIPROVA_MS } from "./config.js";
 import { interpreta } from "./dati.js";
+
+export const DA_FILE = "file";              // `origine` dei progetti aperti con «Apri un file»
 
 export class Sincronia {
   /** `dropbox`: elenca, leggiFile, attendiCambi; `archivio`: vedi archivio.js; `avvisa(cosa)`: "dati" o "stato" sono cambiati;
    *  `dopo(nomi)`: a ogni controllo riuscito, con i nomi delle proposte di SAL che sono ancora in Dropbox. */
   constructor(dropbox, archivio, avvisa = () => {}, dopo = async () => {}) {
     Object.assign(this, { dropbox, archivio, avvisa, dopo });
-    this.file = new Map();                 // nome del file -> {nome, rev, modificato, stato, motivo, dati}
+    this.file = new Map();                 // nome del file -> {nome, rev, modificato, stato, motivo, dati, origine, etichetta}
     this.stato = "attesa";                 // "attesa", "corso", "ok", "offline", "accesso", "errore"
     this.messaggio = "";
     this.controllato = null;               // quando Dropbox ha risposto l'ultima volta
@@ -47,9 +50,39 @@ export class Sincronia {
 
   async salva(f) {
     try {
-      const { nome, rev, modificato, stato, motivo, contenuto } = f;
-      await this.archivio.metti({ nome, rev, modificato, stato, motivo, contenuto });
+      const { nome, rev, modificato, stato, motivo, contenuto, origine, etichetta } = f;
+      await this.archivio.metti({ nome, rev, modificato, stato, motivo, contenuto, origine, etichetta });
     } catch { /* vedi carica() */ }
+  }
+
+  /** Ci sono progetti arrivati da Dropbox? (e non solo aperti da un file) */
+  daDropbox() {
+    return [...this.file.values()].some((f) => f.origine !== DA_FILE);
+  }
+
+  /** Aggiunge un progetto aperto da un file; riaprendo lo stesso progetto lo sostituisce. `conferma()` si chiama se quello già sul
+   *  telefono è più recente. Restituisce il nome con cui ritrovarlo, null se si rinuncia; lancia un errore se non è leggibile. */
+  async apriFile(etichetta, contenuto, conferma = () => true) {
+    const esame = interpreta(contenuto);
+    if (esame.stato === "estraneo") {
+      throw new Error("Questo non è un file per il telefono. Scegli quello con «.mobile.json» nel nome.");
+    }
+    if (esame.stato !== "ok") throw new Error(esame.motivo);
+    const nome = `file:${esame.dati.sorgente.id || etichetta}`;
+    const prima = this.file.get(nome)?.dati;
+    if (prima && new Date(prima.generato) > new Date(esame.dati.generato) && !conferma()) return null;
+    const nuovo = { nome, etichetta, origine: DA_FILE, rev: "", modificato: new Date().toISOString(), contenuto, ...esame };
+    this.file.set(nome, nuovo);
+    await this.salva(nuovo);
+    this.avvisa("dati");
+    return nome;
+  }
+
+  /** Toglie dal telefono un progetto aperto da un file. */
+  async togli(nome) {
+    this.file.delete(nome);
+    try { await this.archivio.togli(nome); } catch { /* vedi carica() */ }
+    this.avvisa("dati");
   }
 
   /** Controlla Dropbox e scarica i file cambiati. Due richieste insieme fanno un controllo solo. */
@@ -78,8 +111,8 @@ export class Sincronia {
         cambiato = true;
       }
       const presenti = new Set(file.map((f) => f.nome));
-      for (const nome of [...this.file.keys()]) {
-        if (presenti.has(nome)) continue;
+      for (const [nome, f] of [...this.file]) {
+        if (presenti.has(nome) || f.origine === DA_FILE) continue;
         this.file.delete(nome);
         cambiato = true;
         try { await this.archivio.togli(nome); } catch { /* vedi carica() */ }

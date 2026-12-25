@@ -1,12 +1,12 @@
 // Avvio dell'app: indirizzi delle schermate, disegno, stato della sincronizzazione, installazione.
 import { Archivio } from "./archivio.js";
-import { ATTESA_ESITO_MS, CHIAVE_APP } from "./config.js";
+import { ATTESA_ESITO_MS, CHIAVE_APP, LIMITE_FILE } from "./config.js";
 import { nomeProgetto } from "./dati.js";
 import * as dropbox from "./dropbox.js";
 import { h, icona, vuoto } from "./elementi.js";
 import { ora, quando } from "./formato.js";
 import { Proposte } from "./proposte.js";
-import { Sincronia } from "./sincronia.js";
+import { DA_FILE, Sincronia } from "./sincronia.js";
 import { elencoProgetti, vistaAltro } from "./viste_altro.js";
 import { vistaSal } from "./viste_sal.js";
 import { vistaComputo, vistaProgetto, vistaRiepiloghi } from "./viste.js";
@@ -76,12 +76,25 @@ function testoStato() {
   }
 }
 
+/** Il progetto sullo schermo, se è stato aperto da un file. */
+function apertoDaFile() {
+  const f = sincronia.file.get(percorso().progetto);
+  return f?.origine === DA_FILE && f.stato === "ok" ? f : null;
+}
+
+function rigaStato() {
+  const f = apertoDaFile();
+  const testo = f ? `Aperto da file · salvato ${quando(f.dati.sorgente.modificato || f.dati.generato)}` : testoStato();
+  el("stato").className = "stato " + (f ? "da-file" : sincronia.stato);
+  el("stato").title = f ? "Apri la versione aggiornata" : "Controlla adesso";
+  el("stato-testo").textContent = testo;
+  el("stato").hidden = !testo || !f && !dropbox.collegato() && !sincronia.daDropbox();
+}
+
 function mostraStato() {
-  el("stato").className = "stato " + sincronia.stato;
-  el("stato-testo").textContent = testoStato();
-  el("stato").hidden = !testoStato() || !dropbox.collegato() && !sincronia.file.size;
+  rigaStato();
   const avviso = versioneNuova ? ["È pronta una versione nuova dell'app.", "Ricarica", () => location.reload()]
-    : !dropbox.collegato() && sincronia.file.size ? ["Il collegamento con Dropbox è scaduto: questi dati non si aggiornano.",
+    : !dropbox.collegato() && sincronia.daDropbox() ? ["Il collegamento con Dropbox è scaduto: questi dati non si aggiornano.",
       "Accedi", accedi] : null;
   el("avviso").hidden = !avviso;
   if (avviso) el("avviso").replaceChildren(h("span", null, avviso[0]), h("button", { type: "button", onclick: avviso[2] }, avviso[1]));
@@ -124,6 +137,7 @@ function disegna(daCapo = false) {
   const f = r.progetto && sincronia.file.get(r.progetto);
   if (!f || f.stato !== "ok") disegnaIngresso(r, f);
   else disegnaProgetto(r, f);
+  rigaStato();
   rimettiPosizioni(daCapo);
   if (scrive) {
     const campo = el("schermata").querySelector("input[type=search]");
@@ -164,9 +178,10 @@ function disegnaProgetto(r, f) {
   const base = indirizzo(f.nome, "");
   const v = SCHEDE[r.scheda][1]({
     d, base, parti: r.parti, memoria: memorie.get(f.nome), ridisegna: disegna, app: azioni, proposte, nomeFile: f.nome,
+    soloLettura: f.origine === DA_FILE,
     quandoAggiornato: "Salvato sul PC " + quando(d.sorgente.modificato || d.generato),
   });
-  const nome = nomeProgetto(d, f.nome);
+  const nome = nomeProgetto(d, f.etichetta ?? f.nome);
   const intero = !!v.dettaglio && ["computo", "sal"].includes(r.scheda) && elencoIntero();
   const verticale = matchMedia("(max-width: 639.9px)").matches;
   const stretto = v.aperto && v.titoloDettaglio;
@@ -211,29 +226,70 @@ function disegnaIngresso(r, f) {
         + "non è visibile."),
       messaggioAccesso ? h("p.testo-errore", { role: "alert" }, messaggioAccesso) : null,
       CHIAVE_APP ? h("button.pieno", { type: "button", onclick: accedi }, "Accedi a Dropbox")
-        : h("p.testo-errore", null, "Manca la App key nel file config.js."))));
+        : h("p.testo-errore", null, "Manca la App key nel file config.js.")),
+    h("section.riquadro", null, h("h2", null, "Hai ricevuto un progetto?"),
+      h("p", null, "Se qualcuno lo ha condiviso con te, apri il suo file «.mobile.json»: non serve accedere."),
+      tastoApri())));
     return;
   }
   testata({ titolo: "Progetti" });
   const attesa = ["attesa", "corso"].includes(sincronia.stato);
   el("schermata").replaceChildren(pannello("elenco",
     f ? h("p.riquadro.testo-errore", { role: "alert" }, f.motivo)
-      : r.progetto && !attesa ? h("p.riquadro", null, "Il progetto che cercavi non è più nella cartella del telefono.") : null,
+      : r.progetto && !attesa ? h("p.riquadro", null, "Il progetto che cercavi non è più su questo telefono.") : null,
     progetti.length ? elencoProgetti(progetti, null, indirizzo)
       : attesa ? vuoto("Cerco i progetti…")
         : sincronia.stato === "ok" ? h("section.riquadro", null, h("h2", null, "Nessun progetto"),
           h("p", null, "Sul PC apri ComputoPro, attiva «Pubblica a ogni salvataggio» in Strumenti ▸ Impostazioni e salva un progetto."))
           : h("section.riquadro", null, h("p.testo-errore", null, sincronia.messaggio || "I progetti non sono ancora sul telefono."),
             h("button.pieno", { type: "button", onclick: azioni.aggiorna }, "Riprova")),
-    dropbox.collegato() ? h("button.leggero", { type: "button", onclick: azioni.esci }, "Esci da Dropbox") : null));
+    attesa && !progetti.length ? null : tastoApri(),
+    dropbox.collegato() ? h("button.leggero", { type: "button", onclick: azioni.esci }, "Esci da Dropbox")
+      : h("button.leggero", { type: "button", onclick: accedi }, "Accedi a Dropbox")));
 }
 
 function apriScelta() {
   const finestra = el("scelta");
   finestra.replaceChildren(h("div.testa", null, h("h2", null, "Cambia progetto"),
     h("button.tasto", { type: "button", "aria-label": "Chiudi", onclick: () => finestra.close() }, icona("chiudi"))),
-  elencoProgetti(sincronia.progetti(), percorso().progetto, indirizzo, () => finestra.close()));
+  elencoProgetti(sincronia.progetti(), percorso().progetto, indirizzo, () => finestra.close()), tastoApri());
   finestra.showModal();
+}
+
+// =============================================================================== apri un file ===
+const tastoApri = (testo = "Apri un file", tipo = "leggero") =>
+  h(`button.${tipo}`, { type: "button", onclick: scegliFile }, testo);
+
+function scegliFile() {
+  el("file-scelto").value = "";                                        // si può riscegliere lo stesso file
+  el("file-scelto").click();
+}
+
+/** Il file resta sul telefono (copia offline) e si apre in sola consultazione. */
+async function apriScelto(file) {
+  if (!file) return;
+  let nome;
+  try {
+    if (file.size > LIMITE_FILE) throw new Error("Il file è troppo grande per essere un progetto di ComputoPro.");
+    let byte;
+    try {
+      byte = new Uint8Array(await file.arrayBuffer());
+    } catch {
+      throw new Error("Il telefono non riesce a leggerlo. Se sta in Dropbox o in un altro spazio online serve la rete: scaricalo "
+        + "e apri la copia nei Download.");
+    }
+    let contenuto = null;                                              // (se non è un JSON lo dice apriFile)
+    try { contenuto = await dropbox.decifra(byte); } catch { /* vedi sopra */ }
+    nome = await sincronia.apriFile(file.name, contenuto,
+      () => confirm("Sul telefono c'è già una versione più recente di questo progetto. Apro lo stesso quella più vecchia?"));
+  } catch (errore) {
+    alert(`Non riesco ad aprire «${file.name}». ${errore.message}`);
+    return;
+  }
+  if (!nome) return;
+  navigator.storage?.persist?.();
+  el("scelta").close();
+  if (percorso().progetto !== nome) location.hash = indirizzo(nome);   // (se è già aperto si resta dove si era)
 }
 
 // ==================================================================================== azioni ===
@@ -259,6 +315,13 @@ const azioni = {
   controllato: () => sincronia.controllato,
   aggiorna: () => sincronia.aggiorna(),
   accedi: () => accedi(),
+  collegato: () => dropbox.collegato(),
+  apriFile: scegliFile,
+  async togli(nome) {
+    if (!confirm("Tolgo questo progetto dal telefono? Per rivederlo dovrai riaprire il file.")) return;
+    await sincronia.togli(nome);
+    location.hash = "#/progetti";
+  },
   puoInviare: () => dropbox.puoInviare(),
   installabile: () => invitoInstallazione !== null,
   async installa() {
@@ -268,12 +331,13 @@ const azioni = {
     disegna();
   },
   async cancellaCopia() {
-    if (!confirm("Cancello la copia dei progetti da questo telefono? Con la rete si scaricano di nuovo.")) return;
+    if (!confirm("Cancello la copia dei progetti da questo telefono? Quelli del tuo Dropbox si scaricano di nuovo con la rete; "
+      + "quelli aperti da un file vanno riaperti.")) return;
     await svuota();
-    sincronia.ascolta();
+    if (dropbox.collegato()) sincronia.ascolta();
   },
   async esci() {
-    if (!confirm("Esco da Dropbox e cancello la copia dei progetti da questo telefono?"
+    if (!confirm("Esco da Dropbox e cancello tutti i progetti da questo telefono, anche quelli aperti da un file?"
       + (proposte.daInviare() ? " ATTENZIONE: ci sono quantità del SAL non ancora inviate, andranno perse." : ""))) return;
     await svuota();
     proposte.svuota();
@@ -301,7 +365,11 @@ function preparaInstallazione() {
 
 async function avvia() {
   preparaInstallazione();
-  el("stato").addEventListener("click", () => { if (dropbox.collegato()) sincronia.aggiorna(); });
+  el("stato").addEventListener("click", () => {
+    if (apertoDaFile()) scegliFile();
+    else if (dropbox.collegato()) sincronia.aggiorna();
+  });
+  el("file-scelto").addEventListener("change", (e) => apriScelto(e.target.files[0]));
   el("scelta").addEventListener("click", (e) => { if (e.target === el("scelta")) el("scelta").close(); });
   addEventListener("hashchange", () => { el("scelta").close(); disegna(); });
   matchMedia("(max-width: 639.9px)").addEventListener("change", () => disegna());       // telefono girato

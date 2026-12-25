@@ -22,6 +22,8 @@
     <p class="vuoto">Apro l'app… Se resta ferma qui, ricarica la pagina tra qualche minuto.</p>
   </main>
   <nav id="schede" class="schede" aria-label="Schermate" hidden></nav>
+  <!-- «Apri un file»: senza «accept», perché Android nasconderebbe i file .mobile.json di cui non conosce il tipo -->
+  <input id="file-scelto" type="file" aria-label="Apri un file" hidden>
   <dialog id="scelta" aria-label="Cambia progetto"></dialog>
   <script type="module" src="app.js"></script>
 </body>

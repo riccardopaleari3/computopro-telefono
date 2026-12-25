@@ -110,7 +110,7 @@ h1 .cambia { color: var(--testo); font: inherit; }
 }
 .stato i { flex: none; width: 8px; height: 8px; border-radius: 50%; background: var(--tenue); }
 .stato.ok i { background: #2e8b2e; }
-.stato.corso i { background: var(--accento); }
+.stato.corso i, .stato.da-file i { background: var(--accento); }
 .stato.offline, .stato.accesso { background: var(--ambra-tenue); color: var(--ambra); }
 .stato.offline i, .stato.accesso i { background: var(--ambra); }
 .stato.errore { background: var(--rosso-tenue); color: var(--rosso); }
