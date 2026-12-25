@@ -146,7 +146,8 @@ function vistaConfronto({ d, memoria, ridisegna }) {
 }
 
 // ============================================================= impostazioni e informazioni ===
-function vistaImpostazioni({ app, daFile, nomeFile }) {
+function vistaImpostazioni({ d, app, daFile, nomeFile }) {
+  const accessi = app.accessi(d);
   return { titolo: "Impostazioni", corpo: [
     daFile ? riquadro("Questo progetto", h("p", null, "È aperto da un file: non si aggiorna da solo. "
       + "Quando chi lo ha condiviso lo modifica, apri di nuovo il file."),
@@ -156,6 +157,10 @@ function vistaImpostazioni({ app, daFile, nomeFile }) {
       h("button.pieno", { type: "button", onclick: app.aggiorna }, "Controlla adesso")),
     app.installabile() ? riquadro("Installazione", h("p", null, "Aggiungi ComputoPro alla schermata Home: si apre a schermo "
       + "intero, come le altre app."), h("button.pieno", { type: "button", onclick: app.installa }, "Installa l'app")) : null,
+    accessi ? riquadro("Chi guarda il progetto", h("p", null, accessi.attivi
+      ? `Chi ha condiviso questo progetto vede che lo guardi, come «${accessi.nome}».` : "Chi ha condiviso questo progetto non vede quando lo guardi."),
+    h("button.leggero", { type: "button", onclick: accessi.cambia }, accessi.attivi ? "Cambia nome" : "Fallo sapere"),
+    accessi.attivi ? h("button.leggero", { type: "button", onclick: accessi.smetti }, "Non farlo più sapere") : null) : null,
     riquadro("Dati sul telefono", h("p", null, "L'app tiene una copia dei progetti per aprirli anche senza rete. Se la cancelli, "
       + "quelli del tuo Dropbox si scaricano di nuovo; quelli aperti da un file vanno riaperti."),
     h("button.leggero", { type: "button", onclick: app.cancellaCopia }, "Cancella la copia sul telefono")),
@@ -176,7 +181,9 @@ function vistaInformazioni({ d, app, daFile }) {
       daFile ? null : coppia("Ultimo controllo", app.controllato() ? quando(app.controllato()) : "—", false, "lunga"))),
     riquadro("Riservatezza", h("p", null, daFile ? "Il progetto resta su questo telefono e il file da cui l'hai aperto non cambia. "
       + "Esce solo il file con le quantità del SAL, quando sei tu a condividerlo." : "I progetti passano solo tra il tuo Dropbox e questo telefono. L'app vede "
-      + "soltanto la sua cartella e non modifica i progetti: può solo inviare le quantità del SAL, che si controllano su ComputoPro."))] };
+      + "soltanto la sua cartella e non modifica i progetti: può solo inviare le quantità del SAL, che si controllano su ComputoPro."),
+    app.accessi(d)?.attivi ? h("p", null, "Chi ha condiviso il progetto vede il tuo nome, quando lo apri, per quanto tempo e quale scheda guardi: puoi "
+      + "smettere da Altro ▸ Impostazioni.") : null)] };
 }
 
 // =================================================================================== altro ===

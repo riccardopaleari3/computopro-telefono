@@ -18,6 +18,7 @@ export class Sincronia {
     this.cursore = null;
     this.ascolto = null;                   // per interrompere l'attesa quando l'app va in secondo piano
     this.inCorso = null;
+    this.sveglia = null;                   // interrompe la pausa di «ascolta» appena la rete è tornata
   }
 
   imposta(stato, messaggio = "") {
@@ -124,6 +125,7 @@ export class Sincronia {
       cambiato = false;
       await this.dopo(proposte);
       this.imposta("ok");
+      this.sveglia?.();
       return true;
     } catch (errore) {
       if (cambiato) this.avvisa("dati");                 // ciò che è arrivato prima del problema si mostra
@@ -139,8 +141,10 @@ export class Sincronia {
     let bene = await this.aggiorna();
     while (!mio.signal.aborted && this.stato !== "accesso") {
       if (!bene) {
-        await pausa(PAUSA_RIPROVA_MS);
-        if (!mio.signal.aborted) bene = await this.aggiorna();
+        await Promise.race([pausa(PAUSA_RIPROVA_MS), new Promise((fatto) => { this.sveglia = fatto; })]);
+        this.sveglia = null;
+        // se intanto un altro controllo è riuscito (toccando lo stato, tornando la rete) ci si rimette subito in ascolto
+        if (!mio.signal.aborted) bene = this.stato === "ok" || await this.aggiorna();
         continue;
       }
       try {

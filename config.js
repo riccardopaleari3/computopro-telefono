@@ -23,8 +23,11 @@ export const LATO_FOTO = 1600;
 export const QUALITA_FOTO = 0.8;
 export const FOTO_PER_SAL = 40;           // ComputoPro ne accetta 100 (proposte_sal.py)
 
+// Dove si segnala chi sta guardando un progetto (presenza.js). Vuoto: funzione spenta. Si imposta con strumenti/collega_accessi.py.
+export const INDIRIZZO_ACCESSI = "https://computopro-accessi-default-rtdb.europe-west1.firebasedatabase.app";
+
 // Se cambi un file dell'app aumenta questo numero QUI e in sw.js: i telefoni si accorgono così della versione nuova.
-export const VERSIONE_APP = "1.5";
+export const VERSIONE_APP = "1.6";
 // La versione più recente del file dei progetti (vedi SCHEMA_MOBILE.md) che questa app sa leggere.
 export const SCHEMA_CONOSCIUTO = 1;
 

@@ -5,6 +5,7 @@ import { nomeProgetto } from "./dati.js";
 import * as dropbox from "./dropbox.js";
 import { h, icona, vuoto } from "./elementi.js";
 import { ora, quando } from "./formato.js";
+import { Presenza } from "./presenza.js";
 import { Proposte } from "./proposte.js";
 import { DA_FILE, Sincronia } from "./sincronia.js";
 import { elencoProgetti, vistaAltro } from "./viste_altro.js";
@@ -34,6 +35,8 @@ const proposte = new Proposte(dropbox, () => disegna(), () => {
   clearTimeout(ricontrollo);
   ricontrollo = setTimeout(() => { if (document.visibilityState !== "hidden") sincronia.aggiorna(); }, ATTESA_ESITO_MS);
 });
+
+const presenza = new Presenza(() => proposte.nome());        // chi ha pubblicato il progetto vede quando lo si guarda
 
 // ================================================================================ indirizzi ===
 const indirizzo = (nome, resto = "/progetto") => `#/p/${encodeURIComponent(nome)}${resto}`;
@@ -137,6 +140,8 @@ function disegna(daCapo = false) {
   const f = r.progetto && sincronia.file.get(r.progetto);
   if (!f || f.stato !== "ok") disegnaIngresso(r, f);
   else disegnaProgetto(r, f);
+  presenza.segui(f?.stato === "ok" ? f.dati : null, r.scheda);
+  if (f?.stato === "ok" && presenza.daChiedere(f.dati) && !el("accessi").open) chiediNome();
   rigaStato();
   rimettiPosizioni(daCapo);
   if (scrive) {
@@ -257,6 +262,37 @@ function apriScelta() {
   finestra.showModal();
 }
 
+// ================================================================================ accessi ===
+/** Prima di segnalare qualcosa si dice che cosa vede chi ha condiviso il progetto e si chiede il nome. */
+function chiediNome() {
+  const finestra = el("accessi");
+  const errore = h("p.testo-errore", { role: "alert" });
+  const nome = h("input", { id: "nome-accessi", type: "text", autocomplete: "name", maxlength: 60, value: proposte.nome() });
+  const continua = (e) => {
+    e.preventDefault();
+    if (!nome.value.trim()) {
+      errore.textContent = "Scrivi il tuo nome.";
+      nome.focus();
+      return;
+    }
+    proposte.ricordaNome(nome.value.trim());
+    presenza.accetta();
+    finestra.close();
+    disegna();
+  };
+  finestra.replaceChildren(h("form.modulo", { onsubmit: continua, novalidate: true },
+    h("h2", null, "Chi guarda il progetto"),
+    h("p", null, "Chi ti ha condiviso questo progetto vede il tuo nome, quando lo apri, per quanto tempo e quale scheda guardi. Nient'altro."),
+    h("label", null, "Il tuo nome", nome), errore,
+    h("button.pieno", { type: "submit" }, "Continua"),
+    h("button.leggero", { type: "button", onclick: () => {
+      presenza.rimandato = true;                  // subito: l'evento «close» arriva dopo e intanto la pagina può ridisegnarsi
+      finestra.close();
+    } }, "Non ora"),
+    h("p.nota", null, "Con «Non ora» il progetto si apre lo stesso e non si segnala niente. Cambi idea quando vuoi da Altro ▸ Impostazioni.")));
+  finestra.showModal();
+}
+
 // =============================================================================== apri un file ===
 const tastoApri = (testo = "Apri un file", tipo = "leggero") =>
   h(`button.${tipo}`, { type: "button", onclick: scegliFile }, testo);
@@ -353,6 +389,8 @@ const azioni = {
     location.hash = "#/progetti";
   },
   puoInviare: () => dropbox.puoInviare(),
+  accessi: (d) => (presenza.codice(d) ? { attivi: presenza.attiva(), nome: proposte.nome(), cambia: chiediNome,
+    smetti: () => { presenza.smetti(); disegna(); } } : null),
   installabile: () => invitoInstallazione !== null,
   async installa() {
     const invito = invitoInstallazione;
@@ -403,10 +441,16 @@ async function avvia() {
   el("scelta").addEventListener("click", (e) => { if (e.target === el("scelta")) el("scelta").close(); });
   addEventListener("hashchange", () => { el("scelta").close(); disegna(); });
   matchMedia("(max-width: 639.9px)").addEventListener("change", () => disegna());       // telefono girato
+  el("accessi").addEventListener("close", () => { presenza.rimandato = true; });       // (se ha accettato non conta)
   addEventListener("online", () => { if (dropbox.collegato()) sincronia.aggiorna(); });
   document.addEventListener("visibilitychange", () => {
-    if (document.visibilityState === "hidden") sincronia.smetti();
-    else if (dropbox.collegato()) sincronia.ascolta();
+    if (document.visibilityState === "hidden") {
+      presenza.nascondi();
+      sincronia.smetti();
+      return;
+    }
+    presenza.mostra();
+    if (dropbox.collegato()) sincronia.ascolta();
   });
   try {
     await dropbox.completaAccesso();
