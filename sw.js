@@ -1,10 +1,10 @@
 // Tiene sul telefono i file dell'app, così si apre anche senza rete. I progetti non passano di qui: stanno in IndexedDB
 // (archivio.js). Quando cambia un file dell'app aumenta VERSIONE, uguale a VERSIONE_APP in config.js.
-const VERSIONE = "1.0";
+const VERSIONE = "1.1";
 const PREFISSO = "computopro-";
 const DEPOSITO = PREFISSO + VERSIONE;
 const FILE = ["index.html", "stile.css", "app.js", "archivio.js", "config.js", "dati.js", "dropbox.js", "elementi.js",
-  "formato.js", "sincronia.js", "viste.js", "viste_altro.js", "logo.svg", "manifest.webmanifest", "icona-192.png",
+  "formato.js", "proposte.js", "sincronia.js", "viste.js", "viste_altro.js", "viste_sal.js", "logo.svg", "manifest.webmanifest", "icona-192.png",
   "icona-512.png", "icona-maschera-512.png"];
 
 self.addEventListener("install", (e) => {

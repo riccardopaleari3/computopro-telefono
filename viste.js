@@ -1,4 +1,4 @@
-// Le schermate Progetto, Computo, SAL e Riepiloghi. (Quelle di «Altro» stanno in viste_altro.js.)
+// Le schermate Progetto, Computo e Riepiloghi. (SAL sta in viste_sal.js, quelle di «Altro» in viste_altro.js.)
 //
 // Ogni vista riceve il contesto {d: dati del progetto, base: indirizzo del progetto, parti: resto dell'indirizzo, memoria:
 // filtri scelti, ridisegna, quandoAggiornato} e restituisce {titolo, elenco, dettaglio, aperto, indietro}. Sul telefono in
@@ -6,7 +6,7 @@
 import { alberoCategorie } from "./dati.js";
 import { badgeAP, barra, codice, coppia, coppie, h, icona, pillola, punto, ricerca, riquadro, scelte, svg, voceMenu,
   vuoto } from "./elementi.js";
-import { contiene, data, euro, numero, percento, um, valore } from "./formato.js";
+import { contiene, euro, numero, percento, um, valore } from "./formato.js";
 
 const COLORE_SICUREZZA = "var(--sicurezza)";
 const nomeCategoria = (c, tra = " · ") => (c.codice ? c.codice + tra + c.nome : c.nome || "Senza categoria");
@@ -214,96 +214,6 @@ export function vistaComputo({ d, base, parti, memoria, ridisegna }) {
     elenco: [lista], aperto: !!voce, indietro: `${base}/computo`,
     dettaglio: voce ? dettaglioVoce(d, voce, categorie, base)
       : [vuoto(scelta ? "Questa voce non c'è più nel progetto." : "Tocca una voce per vedere le misure.")],
-  };
-}
-
-// ===================================================================================== SAL ===
-const quantitaSal = (r, x) => (r.in_percentuale ? percento(x, 2) : `${numero(x)} ${um(r.um)}`);
-
-function totaliSal(t) {
-  return coppie(
-    coppia("Lavori eseguiti a tutto il SAL", euro(t.lavori)),
-    seDiverso(t.ribasso, coppia(`Ribasso (${numero(t.ribasso_perc)}%)`, "-" + euro(t.ribasso))),
-    seDiverso(t.sicurezza, coppia("Sicurezza", euro(t.sicurezza))),
-    coppia("Totale", euro(t.totale_lavori), true),
-    seDiverso(t.ritenuta, coppia(`Ritenuta a garanzia (${numero(t.ritenuta_perc)}%)`, "-" + euro(t.ritenuta))),
-    seDiverso(t.ritenuta, coppia("Totale netto", euro(t.netto))),
-    seDiverso(t.precedenti, coppia("SAL precedenti", "-" + euro(t.precedenti))),
-    coppia("Importo di questo SAL", euro(t.importo), true),
-    coppia(`IVA (${numero(t.iva_perc)}%)`, euro(t.iva)),
-    coppia("Da liquidare", euro(t.da_liquidare), true, "finale"));
-}
-
-function barraSal(r) {
-  const prima = r.contratto ? (r.precedente / r.contratto) * 100 : 0;
-  return barra([[prima, "prima"], [r.avanzamento - prima, r.oltre ? "oltre" : ""]], `Avanzamento ${percento(r.avanzamento)}`);
-}
-
-function schedaSalVoce(r, href, attiva) {
-  return h("a.voce-sal", { href, "aria-current": attiva ? "true" : null },
-    h("p.voce-codice", null, codice(r.codice), r.tipo === "corpo" ? pillola("a corpo") : null,
-      r.oltre ? pillola("oltre il contratto", "errore") : null, r.errore ? pillola("errore", "errore") : null),
-    h("p.voce-testo", null, r.descrizione),
-    h("p.nota", null, `Contratto ${quantitaSal(r, r.contratto)}`
-      + (r.precedente ? ` · SAL precedenti ${quantitaSal(r, r.precedente)}` : "")),
-    h("div.sal-riga", null, barraSal(r), h("strong", null, r.questo ? "+" + quantitaSal(r, r.questo) : percento(r.avanzamento))));
-}
-
-function dettaglioSalVoce(r, numeroSal) {
-  return [h("section.riquadro", null,
-    h("p.voce-codice", null, codice(r.codice), r.tipo === "corpo" ? pillola("a corpo") : null),
-    h("p.descrizione", null, r.descrizione), barraSal(r),
-    h("p.nota", null, `${percento(r.avanzamento)} del contratto`),
-    r.errore ? h("p.testo-errore", null, r.errore) : null),
-  riquadro("Quantità", coppie(coppia("Contratto", quantitaSal(r, r.contratto)),
-    coppia("SAL precedenti", quantitaSal(r, r.precedente)), coppia(`SAL ${numeroSal}`, quantitaSal(r, r.questo), true),
-    coppia("Eseguito in tutto", quantitaSal(r, r.cumulata)), coppia("Residuo", quantitaSal(r, r.residua)))),
-  riquadro("Importi", coppie(coppia("Prezzo", euro(r.prezzo)), coppia("Contratto", euro(r.importo_contratto)),
-    coppia("SAL precedenti", euro(r.importo_prec)), coppia(`SAL ${numeroSal}`, euro(r.importo_sal), true),
-    coppia("Eseguito in tutto", euro(r.importo_cum))))];
-}
-
-export function vistaSal({ d, base, parti, memoria, ridisegna }) {
-  // indirizzi: sal · sal/<numero> · sal/<numero>/totali · sal/<numero>/voce/<id>
-  const sal = d.sal.elenco;
-  if (!sal.length) {
-    return { titolo: "SAL", elenco: [vuoto("Questo progetto non ha ancora stati di avanzamento lavori.")], dettaglio: null };
-  }
-  const s = sal.find((x) => String(x.numero) === parti[0]) ?? sal[sal.length - 1];
-  const qui = `${base}/sal/${s.numero}`;
-  const f = memoria.sal ??= { testo: "", tutte: false };
-  const voce = parti[1] === "voce" ? s.voci.find((r) => r.voce === parti[2]) : null;
-  const lista = h("div.lista");
-  const riempi = () => {
-    const voci = s.voci.filter((r) => (f.tutte || r.cumulata || r.inserita)
-      && (!f.testo || contiene(`${r.codice} ${r.descrizione}`, f.testo)));
-    lista.replaceChildren(...voci.map((r) => schedaSalVoce(r, `${qui}/voce/${encodeURIComponent(r.voce)}`, r === voce)));
-    if (!voci.length) lista.append(vuoto(f.testo ? "Nessuna voce trovata." : "Nessuna quantità inserita finora."));
-  };
-  riempi();
-  const eseguite = s.voci.filter((r) => r.cumulata || r.inserita).length;
-  const scegli = (tutte) => () => { f.tutte = tutte; ridisegna(true); };
-  return {
-    titolo: `SAL ${s.numero}`, stato: pillola(s.emesso ? "emesso" : "in corso", s.emesso ? "bene" : "avviso"),
-    titoloDettaglio: voce ? `SAL ${s.numero} · Voce` : parti[1] === "totali" ? `SAL ${s.numero} · Totali` : null,
-    fissi: [
-      sal.length > 1 ? scelte([...sal].reverse().map((x) => ({
-        testo: `SAL ${x.numero}`, attiva: x === s, scegli: () => { location.hash = `${base}/sal/${x.numero}`; },
-      })), "Scegli il SAL") : null,
-      ricerca(f.testo, "Cerca una voce", (testo) => { f.testo = testo; riempi(); }),
-      scelte([{ testo: `Eseguite ${eseguite}`, attiva: !f.tutte, scegli: scegli(false) },
-        { testo: `Tutte ${s.voci.length}`, attiva: f.tutte, scegli: scegli(true) }], "Quali voci"),
-    ],
-    elenco: [
-      h("a.riquadro.tocca", { href: `${qui}/totali` },
-        h("div.testa", null, h("h2", null, "Da liquidare"), h("strong.cifra-media", null, euro(s.totali.da_liquidare, 0))),
-        barra([[s.totali.avanzamento]], `Avanzamento ${percento(s.totali.avanzamento)}`),
-        h("p.nota", null, `${percento(s.totali.avanzamento)} dei lavori · ${data(s.data)}`)),
-      s.avvisi.length ? h("ul.punti.riquadro.avvisi", null, s.avvisi.map((a) => h("li", null, a.testo ?? String(a)))) : null,
-      s.computo_cambiato ? h("p.nota", null, "Dopo questo SAL il computo è cambiato: qui valgono le quantità del contratto.") : null,
-      lista],
-    aperto: !!voce || parti[1] === "totali", indietro: qui,
-    dettaglio: voce ? dettaglioSalVoce(voce, s.numero) : [riquadro(`Totali del SAL ${s.numero}`, totaliSal(s.totali))],
   };
 }
 

@@ -92,6 +92,8 @@ h1 .cambia { color: var(--testo); font: inherit; }
   background: none;
   color: var(--testo);
 }
+.dividi { align-items: center; flex: none; gap: 6px; min-height: 40px; padding: 0 12px; border: 1px solid var(--linea); border-radius: 20px; background: var(--riquadro); color: var(--accento); font-size: 14px; font-weight: 600; }
+.dividi .icona { width: 18px; height: 18px; }
 .stato {
   grid-area: stato;
   display: flex;
@@ -266,6 +268,30 @@ button.pericolo { border-color: var(--rosso); color: var(--rosso); }
 .totale { padding-top: 12px; border-top: 2px solid var(--testo); }
 .allegati li { display: flex; gap: 8px; }
 
+/* ------------------------------------------------------------ SAL dal telefono: inserimento --- */
+.pulsante { display: flex; align-items: center; justify-content: center; gap: 8px; min-height: 48px; padding: 6px 16px; border: 1px solid var(--accento); border-radius: 24px; background: var(--accento); color: #fff; font-weight: 600; text-align: center; }
+.pulsante.leggero { background: var(--riquadro); color: var(--accento); }
+.inserimento > p { margin-bottom: 10px; }
+.azioni { display: flex; flex-wrap: wrap; gap: 10px; }
+.azioni .pulsante { flex: 1 1 140px; }
+.esito.accettata { border-color: var(--verde); background: var(--verde-tenue); }
+.esito.rifiutata { border-color: var(--rosso); background: var(--rosso-tenue); }
+.quantita { display: block; margin-top: 12px; font-weight: 600; }
+.quantita .campo { display: flex; align-items: center; gap: 10px; margin-top: 6px; padding: 0 14px; border: 2px solid var(--accento); border-radius: 12px; }
+.quantita .campo:focus-within { outline: 2px solid var(--accento); }
+.quantita input { flex: 1; min-width: 0; height: 56px; border: 0; outline: 0; background: none; font-size: 26px; font-weight: 700; font-variant-numeric: tabular-nums; }
+.testo-errore:empty { display: none; }
+.quantita + .testo-errore, .quantita + .testo-errore + .nota { margin-top: 8px; }
+.rapidi { display: flex; flex-wrap: wrap; gap: 8px; margin: 6px 0 10px; }
+.rapidi .scelta { flex: 1 1 60px; justify-content: center; padding: 0 8px; }
+button:disabled { opacity: .5; cursor: default; }
+.modulo label { display: block; margin-top: 12px; color: var(--tenue); font-size: 14px; }
+.modulo input, .modulo textarea { display: block; width: 100%; min-height: 48px; margin-top: 4px; padding: 10px 14px; border: 1px solid var(--linea); border-radius: 12px; background: var(--riquadro); color: var(--testo); font: 16px/1.4 inherit; font-family: inherit; }
+.modulo .testo-errore { margin-top: 10px; }
+.stato-invio { color: var(--tenue); }
+.stato-invio.coda { color: var(--ambra); }
+.stato-invio.inviata { color: var(--verde); font-weight: 600; }
+
 /* ---------------------------------------------------------- grafico, Gantt e tabelle --- */
 .grafico { display: flex; flex-wrap: wrap; align-items: center; gap: 16px 20px; }
 .ciambella { flex: none; width: 140px; height: 140px; margin: 0 auto; }
@@ -328,6 +354,12 @@ dialog .tasto { margin-right: -6px; }
   .schermata:not(.uno) { grid-template-columns: minmax(280px, 5fr) minmax(0, 6fr); }
   .schermata.aperto > .elenco, .schermata:not(.aperto) > .dettaglio { display: block; }
   .schermata:not(.uno) > .elenco { border-right: 1px solid var(--linea); }
+  /* «Schermo intero»: l'elenco (o la voce aperta) occupa tutta la larghezza */
+  .schermata.intero:not(.uno) { grid-template-columns: minmax(0, 1fr); }
+  .schermata.intero.aperto > .elenco, .schermata.intero:not(.aperto) > .dettaglio { display: none; }
+  .schermata.intero:not(.uno) > .elenco { border-right: 0; }
+  .schermata.intero .contenuto { max-width: 1100px; }
+  .dividi.solo-largo { display: flex !important; }
   .titolo-pannello { font-size: 19px; }
   .categorie strong { grid-column: auto; }
   .categorie li { grid-template-columns: 12px minmax(0, 1fr) 52px 120px; }
@@ -360,6 +392,7 @@ dialog .tasto { margin-right: -6px; }
   .contenuto { max-width: 900px; }
   .laterale { display: block !important; border-right: 1px solid var(--linea); background: var(--riquadro); }
   .schermata.computo { grid-template-columns: 290px minmax(0, 6fr) minmax(0, 5fr); }
+  .schermata.computo.intero { grid-template-columns: 290px minmax(0, 1fr); }
   .solo-senza-albero { display: none; }
   .ramo { display: flex; align-items: baseline; gap: 8px; width: 100%; min-height: 40px; padding: 8px 10px; border: 0; border-radius: 10px; background: none; text-align: left; }
   .ramo span:not(.punto):not(.nota) { flex: 1; }

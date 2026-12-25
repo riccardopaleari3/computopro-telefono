@@ -1,15 +1,18 @@
 // Avvio dell'app: indirizzi delle schermate, disegno, stato della sincronizzazione, installazione.
 import { Archivio } from "./archivio.js";
-import { CHIAVE_APP } from "./config.js";
+import { ATTESA_ESITO_MS, CHIAVE_APP } from "./config.js";
 import { nomeProgetto } from "./dati.js";
 import * as dropbox from "./dropbox.js";
 import { h, icona, vuoto } from "./elementi.js";
 import { ora, quando } from "./formato.js";
+import { Proposte } from "./proposte.js";
 import { Sincronia } from "./sincronia.js";
 import { elencoProgetti, vistaAltro } from "./viste_altro.js";
-import { vistaComputo, vistaProgetto, vistaRiepiloghi, vistaSal } from "./viste.js";
+import { vistaSal } from "./viste_sal.js";
+import { vistaComputo, vistaProgetto, vistaRiepiloghi } from "./viste.js";
 
 const ULTIMO = "computopro.ultimo";             // l'ultimo progetto aperto
+const INTERO = "computopro.intero";             // «1»: in orizzontale l'elenco occupa tutto lo schermo
 const SCHEDE = {
   progetto: ["Progetto", vistaProgetto], computo: ["Computo", vistaComputo], sal: ["SAL", vistaSal],
   riepiloghi: ["Riepiloghi", vistaRiepiloghi], altro: ["Altro", vistaAltro],
@@ -23,7 +26,14 @@ let messaggioAccesso = "";
 let invitoInstallazione = null;
 let versioneNuova = false;
 
-const sincronia = new Sincronia(dropbox, new Archivio(), (cosa) => (cosa === "dati" ? disegna() : mostraStato()));
+const sincronia = new Sincronia(dropbox, new Archivio(), (cosa) => (cosa === "dati" ? disegna() : mostraStato()),
+  (nomi) => proposte.controlla(nomi));
+// le quantità del SAL scritte sul telefono e il loro invio
+let ricontrollo = null;
+const proposte = new Proposte(dropbox, () => disegna(), () => {
+  clearTimeout(ricontrollo);
+  ricontrollo = setTimeout(() => { if (document.visibilityState !== "hidden") sincronia.aggiorna(); }, ATTESA_ESITO_MS);
+});
 
 // ================================================================================ indirizzi ===
 const indirizzo = (nome, resto = "/progetto") => `#/p/${encodeURIComponent(nome)}${resto}`;
@@ -34,6 +44,17 @@ function percorso() {
   });
   return parti[0] === "p" && parti[1] ? { progetto: parti[1], scheda: Object.hasOwn(SCHEDE, parti[2] ?? "") ? parti[2]
     : "progetto", parti: parti.slice(3) } : { progetto: null, elenco: parti[0] === "progetti" };
+}
+
+function elencoIntero() {
+  try { return localStorage.getItem(INTERO) === "1"; } catch { return false; }
+}
+
+/** In orizzontale: l'elenco a tutto schermo oppure diviso con il dettaglio. La scelta resta anche riaprendo l'app. */
+function cambiaIntero(intero, elenco) {
+  try { localStorage.setItem(INTERO, intero ? "1" : "0"); } catch { /* vale finché non si ridisegna */ }
+  if (intero && location.hash !== elenco) location.hash = elenco;       // da una voce aperta si torna all'elenco
+  else disegna();
 }
 
 function ricordaUltimo(nome) {
@@ -96,6 +117,7 @@ function rimettiPosizioni(daCapo) {
 function disegna(daCapo = false) {
   const attivo = document.activeElement;
   const scrive = attivo?.type === "search" ? [attivo.selectionStart, attivo.selectionEnd] : null;
+  const campoScritto = attivo?.id && attivo.closest?.("#schermata") ? [attivo.id, attivo.selectionStart, attivo.selectionEnd] : null;
   const collegamento = attivo?.getAttribute?.("href");
   salvaPosizioni();
   const r = percorso();
@@ -107,6 +129,10 @@ function disegna(daCapo = false) {
     const campo = el("schermata").querySelector("input[type=search]");
     campo?.focus({ preventScroll: true });
     campo?.setSelectionRange(...scrive);
+  } else if (campoScritto) {
+    const campo = document.getElementById(campoScritto[0]);
+    campo?.focus({ preventScroll: true });
+    if (campo && campoScritto[1] !== null) campo.setSelectionRange(campoScritto[1], campoScritto[2]);   // (le date non ce l'hanno)
   } else if (collegamento) {
     [...document.querySelectorAll("a")].find((a) => a.getAttribute("href") === collegamento)?.focus({ preventScroll: true });
   }
@@ -114,7 +140,8 @@ function disegna(daCapo = false) {
 
 const pannello = (quale, ...figli) => h(`section.pannello.${quale}`, { "data-quale": quale }, h("div.contenuto", null, figli));
 
-function testata({ titolo, grande = titolo, sotto = null, indietro = null, pillola = null, cerca = false, internamente = false }) {
+function testata({ titolo, grande = titolo, sotto = null, indietro = null, pillola = null, cerca = false, internamente = false,
+  dividi = null }) {
   document.title = titolo === "ComputoPro" ? titolo : `${titolo} · ComputoPro`;
   el("testata").replaceChildren(...[
     indietro ? h("a.tasto.indietro" + (internamente ? "" : ".solo-stretto"), { href: indietro, "aria-label": "Indietro" },
@@ -122,6 +149,7 @@ function testata({ titolo, grande = titolo, sotto = null, indietro = null, pillo
     h("a.logo" + (indietro ? ".solo-largo" : ""), { href: "#/progetti", "aria-label": "Tutti i progetti" },
       h("img", { src: "logo.svg", alt: "", width: 40, height: 40 })),
     h("div.titoli", null, h("div.titolo", null, h("h1", null, grande), pillola), sotto),
+    dividi,
     cerca ? h("button.tasto" + (indietro ? ".solo-largo" : ""), { type: "button", "aria-label": "Cerca", onclick: () => {
       const campo = el("schermata").querySelector(".elenco input[type=search]");
       campo?.closest(".pannello").scrollTo({ top: 0 });
@@ -135,11 +163,17 @@ function disegnaProgetto(r, f) {
   if (!memorie.has(f.nome)) memorie.set(f.nome, {});
   const base = indirizzo(f.nome, "");
   const v = SCHEDE[r.scheda][1]({
-    d, base, parti: r.parti, memoria: memorie.get(f.nome), ridisegna: disegna, app: azioni,
+    d, base, parti: r.parti, memoria: memorie.get(f.nome), ridisegna: disegna, app: azioni, proposte, nomeFile: f.nome,
     quandoAggiornato: "Salvato sul PC " + quando(d.sorgente.modificato || d.generato),
   });
   const nome = nomeProgetto(d, f.nome);
+  const intero = !!v.dettaglio && ["computo", "sal"].includes(r.scheda) && elencoIntero();
+  const verticale = matchMedia("(max-width: 639.9px)").matches;
   const stretto = v.aperto && v.titoloDettaglio;
+  const unaColonna = verticale || intero;                             // si vede l'elenco oppure il dettaglio
+  const dividi = v.dettaglio && ["computo", "sal"].includes(r.scheda)
+    ? h("button.dividi.solo-largo", { type: "button", onclick: () => cambiaIntero(!intero, v.indietro) },
+      icona(intero ? "dividi" : "intero"), h("span", null, intero ? "Dividi" : "Schermo intero")) : null;
   const cambia = h("button.cambia", { type: "button", "aria-haspopup": "dialog", onclick: apriScelta }, h("span", null, nome),
     icona("giu"));
   const fase = r.scheda === "progetto" && d.generali.fase ? h("span.pillola.bene", null, d.generali.fase) : null;
@@ -147,11 +181,11 @@ function disegnaProgetto(r, f) {
   const nomeGrande = r.scheda === "progetto" && !stretto;
   testata({
     grande: nomeGrande ? cambia : undefined,
-    titolo: stretto && matchMedia("(max-width: 639.9px)").matches ? v.titoloDettaglio : v.titolo,
-    pillola: v.stato, sotto: h("div.sotto", null, nomeGrande ? null : cambia, fase), cerca: r.scheda === "computo" || r.scheda === "sal" && d.sal.elenco.length > 0,
-    indietro: stretto ? v.indietro : null, internamente: v.tornaInterno,
+    titolo: stretto && unaColonna ? v.titoloDettaglio : v.titolo, dividi,
+    pillola: v.stato, sotto: h("div.sotto", null, nomeGrande ? null : cambia, fase), cerca: !(intero && v.aperto) && (r.scheda === "computo" || r.scheda === "sal" && d.sal.elenco.length > 0),
+    indietro: stretto && (unaColonna || !v.su) ? v.indietro : v.su ?? null, internamente: v.tornaInterno || intero || !!v.su,
   });
-  el("schermata").className = "schermata " + r.scheda + (v.aperto ? " aperto" : "") + (v.dettaglio ? "" : " uno");
+  el("schermata").className = "schermata " + r.scheda + (v.aperto ? " aperto" : "") + (v.dettaglio ? "" : " uno") + (intero ? " intero" : "");
   chiaviMostrate = {
     laterale: base + r.scheda + "|laterale", elenco: base + r.scheda + (r.scheda === "sal" ? v.titolo : ""), dettaglio: location.hash,
   };
@@ -173,8 +207,8 @@ function disegnaIngresso(r, f) {
   if (!dropbox.collegato() && !progetti.length) {
     testata({ titolo: "ComputoPro" });
     el("schermata").replaceChildren(pannello("elenco", h("section.riquadro", null, h("h2", null, "Collega il telefono"),
-      h("p", null, "Accedi con lo stesso account Dropbox del PC. L'app può solo leggere, e solo nella sua cartella: il resto del tuo "
-        + "Dropbox non è visibile."),
+      h("p", null, "Accedi con lo stesso account Dropbox del PC. L'app vede solo la sua cartella: il resto del tuo Dropbox "
+        + "non è visibile."),
       messaggioAccesso ? h("p.testo-errore", { role: "alert" }, messaggioAccesso) : null,
       CHIAVE_APP ? h("button.pieno", { type: "button", onclick: accedi }, "Accedi a Dropbox")
         : h("p.testo-errore", null, "Manca la App key nel file config.js."))));
@@ -224,6 +258,8 @@ const azioni = {
   testoStato,
   controllato: () => sincronia.controllato,
   aggiorna: () => sincronia.aggiorna(),
+  accedi: () => accedi(),
+  puoInviare: () => dropbox.puoInviare(),
   installabile: () => invitoInstallazione !== null,
   async installa() {
     const invito = invitoInstallazione;
@@ -237,8 +273,10 @@ const azioni = {
     sincronia.ascolta();
   },
   async esci() {
-    if (!confirm("Esco da Dropbox e cancello la copia dei progetti da questo telefono?")) return;
+    if (!confirm("Esco da Dropbox e cancello la copia dei progetti da questo telefono?"
+      + (proposte.daInviare() ? " ATTENZIONE: ci sono quantità del SAL non ancora inviate, andranno perse." : ""))) return;
     await svuota();
+    proposte.svuota();
     await dropbox.esci();
     sincronia.imposta("attesa");
     try { localStorage.removeItem(ULTIMO); } catch { /* non è importante */ }

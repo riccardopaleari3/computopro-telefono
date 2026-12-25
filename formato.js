@@ -51,6 +51,16 @@ export function um(testo) {
     (_, prima, unita, esponente) => prima + unita + (esponente === "2" ? "²" : "³"));
 }
 
+/** Il numero scritto in una cella, con le stesse regole del programma: «12,5», «12.5», «1.234,56»; null se non è un numero. */
+export function leggiNumero(testo) {
+  let s = String(testo ?? "").replace(/[€\s]/g, "");
+  if (s.includes(",") && s.includes(".")) {
+    s = s.lastIndexOf(",") > s.lastIndexOf(".") ? s.replaceAll(".", "").replace(",", ".") : s.replaceAll(",", "");
+  } else if (s.includes(",")) s = s.replaceAll(",", ".");
+  else if (s.split(".").length > 2) s = s.replaceAll(".", "");
+  return /^[+-]?(\d+\.?\d*|\.\d+)$/.test(s) ? Number(s) : null;
+}
+
 const MESI = ["gennaio", "febbraio", "marzo", "aprile", "maggio", "giugno", "luglio", "agosto", "settembre", "ottobre",
   "novembre", "dicembre"];
 const due = (n) => String(n).padStart(2, "0");

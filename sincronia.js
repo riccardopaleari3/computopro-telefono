@@ -4,9 +4,10 @@ import { ATTESA_AVVISO_S, PAUSA_RIPROVA_MS } from "./config.js";
 import { interpreta } from "./dati.js";
 
 export class Sincronia {
-  /** `dropbox`: elenca, leggiFile, attendiCambi; `archivio`: vedi archivio.js; `avvisa(cosa)`: "dati" o "stato" sono cambiati. */
-  constructor(dropbox, archivio, avvisa = () => {}) {
-    Object.assign(this, { dropbox, archivio, avvisa });
+  /** `dropbox`: elenca, leggiFile, attendiCambi; `archivio`: vedi archivio.js; `avvisa(cosa)`: "dati" o "stato" sono cambiati;
+   *  `dopo(nomi)`: a ogni controllo riuscito, con i nomi delle proposte di SAL che sono ancora in Dropbox. */
+  constructor(dropbox, archivio, avvisa = () => {}, dopo = async () => {}) {
+    Object.assign(this, { dropbox, archivio, avvisa, dopo });
     this.file = new Map();                 // nome del file -> {nome, rev, modificato, stato, motivo, dati}
     this.stato = "attesa";                 // "attesa", "corso", "ok", "offline", "accesso", "errore"
     this.messaggio = "";
@@ -61,7 +62,7 @@ export class Sincronia {
     this.imposta("corso");
     let cambiato = false;
     try {
-      const { file, cursore } = await this.dropbox.elenca();
+      const { file, proposte = [], cursore } = await this.dropbox.elenca();
       for (const f of file) {
         if (this.file.get(f.nome)?.rev === f.rev) continue;
         let nuovo;
@@ -87,6 +88,8 @@ export class Sincronia {
       this.controllato = new Date().toISOString();
       try { await this.archivio.scrivi("controllato", this.controllato); } catch { /* vedi carica() */ }
       if (cambiato) this.avvisa("dati");
+      cambiato = false;
+      await this.dopo(proposte);
       this.imposta("ok");
       return true;
     } catch (errore) {

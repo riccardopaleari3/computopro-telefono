@@ -47,6 +47,10 @@ const ICONE = {
   aggiorna: "M20 12a8 8 0 1 1-2.3-5.6M20 4v4h-4",
   avviso: "M12 3l10 18H2zM12 10v5M12 18h.01",
   spunta: "M5 12l5 5L20 7",
+  intero: "M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5",
+  dividi: "M4 4h16v16H4zM12 4v16",
+  invia: "M4 12l16-8-5 16-4-6zM11 14l9-10",
+  scrivi: "M4 20l4-1L19 8l-3-3L5 16zM14 7l3 3",
   cad: "M3 21l6-1L20 9l-5-5L4 15zM14 6l5 5",
 };
 

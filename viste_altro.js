@@ -162,7 +162,7 @@ function vistaImpostazioni({ app }) {
 function vistaInformazioni({ d, app }) {
   return { titolo: "Informazioni", corpo: [
     h("section.riquadro.marchio", null, h("img", { src: "logo.svg", alt: "", width: 72, height: 72 }), h("h2", null, "ComputoPro"),
-      h("p.nota", null, "App di consultazione")),
+      h("p.nota", null, "App per il cantiere")),
     riquadro("Versioni", coppie(coppia("App", VERSIONE_APP), coppia("Schema che l'app sa leggere", String(SCHEMA_CONOSCIUTO)),
       coppia("Schema di questo progetto", String(d.schema)),
       coppia("Salvato con", `${d.programma.nome || "ComputoPro"} ${d.programma.versione || ""}`))),
@@ -170,8 +170,8 @@ function vistaInformazioni({ d, app }) {
       coppia("Salvato", d.sorgente.modificato ? quando(d.sorgente.modificato) : "—", false, "lunga"),
       coppia("Inviato al telefono", quando(d.generato), false, "lunga"),
       coppia("Ultimo controllo", app.controllato() ? quando(app.controllato()) : "—", false, "lunga"))),
-    riquadro("Riservatezza", h("p", null, "I progetti passano solo tra il tuo Dropbox e questo telefono. L'app può soltanto leggere, "
-      + "e soltanto nella sua cartella."))] };
+    riquadro("Riservatezza", h("p", null, "I progetti passano solo tra il tuo Dropbox e questo telefono. L'app vede "
+      + "soltanto la sua cartella e non modifica i progetti: può solo inviare le quantità del SAL, che si controllano su ComputoPro."))] };
 }
 
 // =================================================================================== altro ===

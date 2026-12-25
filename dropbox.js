@@ -1,5 +1,5 @@
 // Collegamento con Dropbox: accesso OAuth con PKCE (senza server e senza segreti), elenco e lettura dei file.
-import { CHIAVE_APP, ESTENSIONE, ESTENSIONE_COMPRESSA, PERMESSI } from "./config.js";
+import { CHIAVE_APP, ESTENSIONE, ESTENSIONE_COMPRESSA, ESTENSIONE_PROPOSTA, PERMESSI, PERMESSO_INVIO } from "./config.js";
 
 const URL_ACCESSO = "https://www.dropbox.com/oauth2/authorize";
 const URL_GETTONE = "https://api.dropboxapi.com/oauth2/token";
@@ -14,7 +14,7 @@ const MEMORIA_VERIFICA = "computopro.dropbox.verifica"; // serve solo durante l'
 let gettone = null;
 let scadenza = 0;
 
-/** `tipo`: "offline" (manca la rete), "accesso" (bisogna accedere di nuovo) oppure "altro". */
+/** `tipo`: "offline" (manca la rete), "accesso" (bisogna accedere di nuovo), "assente" (il file non c'è) oppure "altro". */
 export class ErroreDropbox extends Error {
   constructor(testo, tipo = "altro") {
     super(testo);
@@ -46,6 +46,11 @@ function leggiAccesso() {
 
 export function collegato() {
   return leggiAccesso() !== null;
+}
+
+/** Gli accessi fatti con le versioni precedenti dell'app possono solo leggere: per inviare bisogna accedere di nuovo. */
+export function puoInviare() {
+  return !!leggiAccesso()?.permessi?.includes(PERMESSO_INVIO);
 }
 
 function dimentica() {
@@ -95,7 +100,9 @@ export async function completaAccesso() {
     code_verifier: verifica.verificatore,
     redirect_uri: indirizzoRitorno(),
   });
-  localStorage.setItem(MEMORIA_ACCESSO, JSON.stringify({ chiave: CHIAVE_APP, rinnovo: dati.refresh_token }));
+  localStorage.setItem(MEMORIA_ACCESSO, JSON.stringify({
+    chiave: CHIAVE_APP, rinnovo: dati.refresh_token, permessi: String(dati.scope ?? PERMESSI.join(" ")).split(" "),
+  }));
   return true;
 }
 
@@ -138,17 +145,20 @@ async function chiama(url, intestazioni, corpo, riprova = true) {
   if (risposta.ok) return risposta;
   const testo = await risposta.text();
   if (testo.includes("missing_scope")) {
-    throw new ErroreDropbox("Mancano i permessi di lettura. Attivali nella scheda Permissions della console di "
-      + "Dropbox, premi Submit, poi qui premi «Esci» e accedi di nuovo.");
+    throw new ErroreDropbox("Manca un permesso di Dropbox. Attivalo nella scheda Permissions della console di "
+      + "Dropbox, premi Submit, poi esci dall'app e accedi di nuovo.");
   }
   if (risposta.status === 401 && riprova) {
     gettone = null;
     return chiama(url, intestazioni, corpo, false);
   }
+  if (risposta.status === 409 && testo.includes("not_found")) throw new ErroreDropbox("Il file non c'è.", "assente");
+  if (testo.includes("insufficient_space")) throw new ErroreDropbox("Il Dropbox è pieno: libera spazio e riprova.");
   throw new ErroreDropbox(`Errore di Dropbox (${risposta.status}): ${testo.slice(0, 300)}`);
 }
 
-/** I file dei progetti nella cartella dell'app ({nome, id, rev, modificato}) e il segnalibro per attendere i cambiamenti. */
+/** I file dei progetti nella cartella dell'app ({nome, id, rev, modificato}), i nomi delle proposte di SAL non ancora ricevute da
+ *  ComputoPro e il segnalibro per attendere i cambiamenti. */
 export async function elenca() {
   const json = { "Content-Type": "application/json" };
   let pagina = await (await chiama(URL_API + "files/list_folder", json, JSON.stringify({ path: "" }))).json();
@@ -162,7 +172,8 @@ export async function elenca() {
     .filter((v) => v[".tag"] === "file"
       && [ESTENSIONE, ESTENSIONE_COMPRESSA].some((e) => v.name.toLowerCase().endsWith(e)))
     .map((v) => ({ nome: v.name, id: v.id, rev: v.rev, modificato: v.server_modified }));
-  return { file, cursore: pagina.cursor };
+  const proposte = voci.filter((v) => v[".tag"] === "file" && v.name.endsWith(ESTENSIONE_PROPOSTA)).map((v) => v.name);
+  return { file, proposte, cursore: pagina.cursor };
 }
 
 /** Aspetta che Dropbox segnali un cambiamento nella cartella. true: qualcosa è cambiato; false: tempo scaduto. */
@@ -184,12 +195,30 @@ export async function attendiCambi(cursore, secondi, segnale) {
   return esito.changes;
 }
 
-/** Legge un file e lo restituisce già interpretato come JSON. */
+/** Nelle intestazioni i caratteri accentati non sono ammessi: si scrivono come \uXXXX. */
+const perIntestazione = (dati) => JSON.stringify(dati)
+  .replace(/[\u007f-\uffff]/g, (c) => "\\u" + c.charCodeAt(0).toString(16).padStart(4, "0"));
+
+/** Scrive un file di testo nella cartella dell'app; se c'è già lo sostituisce. */
+export async function carica(percorso, testo) {
+  await chiama(URL_CONTENUTI + "files/upload", {
+    "Content-Type": "application/octet-stream", "Dropbox-API-Arg": perIntestazione({ path: percorso, mode: "overwrite", mute: true }),
+  }, new TextEncoder().encode(testo));
+}
+
+/** Una proposta di SAL già ricevuta da ComputoPro, con il suo esito; null se non c'è ancora o non è leggibile. */
+export async function leggiProposta(percorso) {
+  try {
+    return await leggiFile(percorso);
+  } catch (errore) {
+    if (errore.tipo === "assente" || errore instanceof SyntaxError) return null;
+    throw errore;
+  }
+}
+
+/** Legge un file (identificativo o percorso) e lo restituisce già interpretato come JSON. */
 export async function leggiFile(id) {
-  // nelle intestazioni i caratteri accentati non sono ammessi: si scrivono come \uXXXX
-  const argomento = JSON.stringify({ path: id })
-    .replace(/[\u007f-\uffff]/g, (c) => "\\u" + c.charCodeAt(0).toString(16).padStart(4, "0"));
-  const risposta = await chiama(URL_CONTENUTI + "files/download", { "Dropbox-API-Arg": argomento });
+  const risposta = await chiama(URL_CONTENUTI + "files/download", { "Dropbox-API-Arg": perIntestazione({ path: id }) });
   let byte;
   try {
     byte = new Uint8Array(await risposta.arrayBuffer());
