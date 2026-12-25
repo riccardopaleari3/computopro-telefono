@@ -54,6 +54,10 @@ function dettaglioSalVoce(r, numeroSal) {
 // ================================================================= a che punto è l'invio ===
 function statoInvio(b) {
   if (b.stato === "coda") return ["coda", "In partenza: si invia da solo appena c'è rete."];
+  if (b.stato === "condivisa") {
+    return ["condivisa", `File creato ${quando(b.inviata)}. Deve arrivare a chi usa ComputoPro: salvalo nella cartella condivisa `
+      + "oppure mandaglielo. Quando le quantità sono nel SAL, la conferma compare riaprendo il progetto aggiornato."];
+  }
   if (b.stato === "inviata") return ["inviata", `Inviato ${quando(b.inviata)}. In attesa che ComputoPro lo riceva.`];
   if (b.inOnda) return ["bozza", "Hai cambiato delle quantità dopo l'invio: invia di nuovo."];
   return ["bozza", "Non ancora inviato."];
@@ -69,10 +73,10 @@ function avvisoEsito({ d, proposte }, b) {
     h("button.leggero", { type: "button", onclick: () => proposte.chiudiEsito(d) }, "Ho capito"));
 }
 
-/** In cima alla scheda SAL: riprende la bozza oppure ne comincia una. Un progetto aperto da un file si consulta soltanto. */
+/** In cima alla scheda SAL: riprende la bozza oppure ne comincia una. */
 function invitoInserimento(ctx, b) {
   const { d, base } = ctx;
-  if (ctx.soloLettura || !d.sorgente.id || !d.voci.length && !d.sal.elenco.length) return null;
+  if (!d.sorgente.id || !d.voci.length && !d.sal.elenco.length) return null;
   const t = bersaglio(d), n = b ? Object.keys(b.valori).length : 0;
   const testo = n ? `Continua il SAL ${b.numero}` : t.nuovo ? `Nuovo SAL ${t.numero}` : `Inserisci quantità nel SAL ${t.numero}`;
   return h("section.riquadro.inserimento", null,
@@ -82,7 +86,7 @@ function invitoInserimento(ctx, b) {
 
 // =========================================================================== inserimento ===
 function campoQuantita(ctx, r0, dopo) {
-  const { d, memoria, proposte, nomeFile } = ctx;
+  const { d, memoria, proposte, nomeSal } = ctx;
   const m = memoria.sal;
   const r = () => conBozza(r0, proposte.di(d));
   if (m.scritto?.voce !== r0.voce) {                          // il testo com'è stato scritto («12,» mentre si digita)
@@ -100,7 +104,7 @@ function campoQuantita(ctx, r0, dopo) {
     ...(x.oltre ? [h("p.testo-errore", null, "Supera la quantità del contratto: puoi inviarla lo stesso, ComputoPro la segnala.")] : []));
   };
   const scrivi = (q) => {
-    errore.textContent = proposte.scrivi(d, nomeFile, r0, q) ? "" : "Il telefono non riesce a conservare la bozza: libera un po' di spazio.";
+    errore.textContent = proposte.scrivi(d, nomeSal, r0, q) ? "" : "Il telefono non riesce a conservare la bozza: libera un po' di spazio.";
     aggiorna();
     dopo();
   };
@@ -136,7 +140,7 @@ function campoQuantita(ctx, r0, dopo) {
 }
 
 function pannelloInvio(ctx, t, voci, b) {
-  const { d, base, proposte, app, nomeFile } = ctx;
+  const { d, base, proposte, app, nomeSal, daFile } = ctx;
   const scritte = voci.map((r) => conBozza(r, b)).filter((r) => r.scritta);
   const perse = Object.keys(b?.valori ?? {}).length - scritte.length;
   const [stato, testoStato] = b ? statoInvio(b) : ["bozza", ""];
@@ -148,22 +152,42 @@ function pannelloInvio(ctx, t, voci, b) {
   const nome = h("input", { id: "nome", type: "text", autocomplete: "name", maxlength: 60, value: proposte.nome(),
     oninput: () => proposte.ricordaNome(nome.value) });
   const modifica = (cambi) => {
-    proposte.modifica(d, nomeFile, cambi);
+    proposte.modifica(d, nomeSal, cambi);
     if (stato !== "bozza") ctx.ridisegna();                   // era già inviato: ora va inviato di nuovo
   };
   const nota = h("textarea", { id: "nota", rows: 2, maxlength: 500,
     oninput: () => modifica({ nota: nota.value }) }, b.nota);
   const giorno = h("input", { id: "data", type: "date", value: b.data, min: t.prima, required: true,
     onchange: () => { if (giorno.value) modifica({ data: giorno.value }); } });
-  const invia = () => {
-    if (!nome.value.trim()) { problema.textContent = "Scrivi il tuo nome: su ComputoPro si vede chi ha inviato."; nome.focus(); return; }
+  const completo = () => {
+    problema.textContent = "";
+    if (!nome.value.trim()) {
+      problema.textContent = "Scrivi il tuo nome: su ComputoPro si vede chi ha inviato.";
+      nome.focus();
+      return false;
+    }
     if (t.nuovo && (!giorno.value || t.prima && giorno.value < t.prima)) {
       problema.textContent = t.prima ? `La data non può venire prima di quella del SAL precedente (${data(t.prima)}).` : "Scegli la data del SAL.";
       giorno.focus();
-      return;
+      return false;
     }
-    proposte.invia(d, nome.value);
+    return true;
   };
+  const invia = () => { if (completo()) proposte.invia(d, nome.value); };
+  const manda = async (scarica) => {
+    if (!completo()) return;
+    const f = proposte.prepara(d, nome.value);
+    if (await app.mandaFile(f.nome, f.testo, scarica)) f.fatto();
+  };
+  const pronto = stato === "bozza" || stato === "condivisa";
+  // da un file: niente Dropbox, le quantità escono come un altro file
+  const tasti = daFile ? [
+    app.puoCondividere() ? h("button.pieno", { type: "button", onclick: () => manda(false) }, "Condividi il file") : null,
+    h(app.puoCondividere() ? "button.leggero" : "button.pieno", { type: "button", onclick: () => manda(true) }, "Scarica il file")]
+    : app.puoInviare() ? h("button.pieno", { type: "button", disabled: !pronto, onclick: invia },
+      pronto ? b.inOnda ? "Invia di nuovo" : "Invia" : stato === "coda" ? "In partenza…" : "Inviato")
+      : [h("p", null, "Per inviare serve un permesso in più di Dropbox: accedi di nuovo. Le quantità scritte restano qui."),
+        h("button.pieno", { type: "button", onclick: app.accedi }, "Accedi a Dropbox")];
   return [
     riquadro(`SAL ${t.numero} · ${nVoci(scritte.length)}`,
       h("ul.incluse", null, scritte.map((r) => h("li", null, h("a", { href: `${base}/sal/inserisci/voce/${encodeURIComponent(r.voce)}` },
@@ -175,18 +199,15 @@ function pannelloInvio(ctx, t, voci, b) {
         h("strong", null, euro(scritte.reduce((s, r) => s + r.importo_sal, 0)))),
       h("p.nota", null, "Senza ribasso, sicurezza, ritenuta e IVA: l'importo del SAL lo calcola ComputoPro.")),
     h("section.riquadro.modulo", null,
-      h("h2", null, "Invia a ComputoPro"),
+      h("h2", null, daFile ? "Manda le quantità" : "Invia a ComputoPro"),
       h("p.stato-invio." + stato, { role: "status" }, testoStato),
       t.nuovo ? h("label", null, "Lavori eseguiti fino al", giorno) : null,
       h("label", null, "Il tuo nome", nome),
       h("label", null, "Nota (facoltativa)", nota),
       problema,
-      app.puoInviare() ? h("button.pieno", { type: "button", disabled: stato !== "bozza", onclick: invia },
-        stato === "bozza" ? b.inOnda ? "Invia di nuovo" : "Invia" : stato === "coda" ? "In partenza…" : "Inviato")
-        : [h("p", null, "Per inviare serve un permesso in più di Dropbox: accedi di nuovo. Le quantità scritte restano qui."),
-          h("button.pieno", { type: "button", onclick: app.accedi }, "Accedi a Dropbox")],
+      tasti,
       h("button.leggero.pericolo", { type: "button", onclick: () => {
-        if (confirm(b.inOnda ? "Elimino la bozza da questo telefono? Quello che hai già inviato resta da controllare su ComputoPro."
+        if (confirm(b.inOnda || stato === "condivisa" ? "Elimino la bozza da questo telefono? Quello che hai già inviato resta da controllare su ComputoPro."
           : "Elimino tutte le quantità scritte su questo telefono?")) proposte.elimina(d);
       } }, "Elimina la bozza"))];
 }
@@ -252,8 +273,8 @@ export function vistaSal(ctx) {
   // indirizzi: sal · sal/<numero> · sal/<numero>/totali · sal/<numero>/voce/<id> · sal/inserisci…
   const { d, base, parti, memoria, ridisegna, proposte } = ctx;
   const f = memoria.sal ??= { testo: "", tutte: false };
-  if (parti[0] === "inserisci" && d.sorgente.id && !ctx.soloLettura) return vistaInserimento(ctx);
-  const sal = d.sal.elenco, bozza = d.sorgente.id && !ctx.soloLettura ? proposte.di(d) : null;
+  if (parti[0] === "inserisci" && d.sorgente.id) return vistaInserimento(ctx);
+  const sal = d.sal.elenco, bozza = d.sorgente.id ? proposte.di(d) : null;
   if (!sal.length) {
     return { titolo: "SAL", dettaglio: null, elenco: [avvisoEsito(ctx, bozza), invitoInserimento(ctx, bozza),
       vuoto("Questo progetto non ha ancora stati di avanzamento lavori.")] };

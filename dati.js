@@ -35,7 +35,7 @@ function completa(d) {
     })),
     cronoprogramma: crono && { ...crono, attivita: elenco(crono.attivita) },
     sal: {
-      ...sal, elenco: elenco(sal.elenco).map((s) => ({
+      ...sal, ricevuti: Array.isArray(sal.ricevuti) ? sal.ricevuti : [], elenco: elenco(sal.elenco).map((s) => ({
         ...s, voci: elenco(s.voci), categorie: elenco(s.categorie), totali: oggetto(s.totali),
         avvisi: Array.isArray(s.avvisi) ? s.avvisi : [],
       })),

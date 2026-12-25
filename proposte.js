@@ -1,7 +1,9 @@
 // Le quantità del SAL scritte sul telefono. Restano qui come bozza finché non si inviano; l'invio scrive in Dropbox un file
 // a parte (vedi SCHEMA_MOBILE.md, «La proposta di SAL»), mai quello del progetto. ComputoPro lo riceve, chi sta al PC controlla
 // e applica le quantità, e l'esito torna al telefono. Il SAL vero lo calcola e lo emette sempre ComputoPro.
-import { CARTELLA_RICEVUTI, ESTENSIONE_PROPOSTA, VERSIONE_APP } from "./config.js";
+// Da un progetto aperto da un file l'invio non passa da Dropbox: si prepara un file da condividere («prepara») e la conferma
+// arriva riaprendo il progetto aggiornato («riscontra»).
+import { CARTELLA_RICEVUTI, ESTENSIONE_CONDIVISA, ESTENSIONE_PROPOSTA, VERSIONE_APP } from "./config.js";
 
 const MEMORIA = "computopro.bozze";              // {identificativo del progetto: bozza}
 const MEMORIA_NOME = "computopro.nome";          // chi compila, per non riscriverlo ogni volta
@@ -102,7 +104,7 @@ export class Proposte {
   }
 
   daInviare() {
-    return Object.values(this.bozze).some((b) => b.stato !== "inviata" && Object.keys(b.valori).length > 0);
+    return Object.values(this.bozze).some((b) => !["inviata", "condivisa"].includes(b.stato) && Object.keys(b.valori).length > 0);
   }
 
   /** La bozza su cui scrivere: quella che c'è oppure una nuova. Ogni modifica dopo l'invio richiede un nuovo invio. */
@@ -161,6 +163,36 @@ export class Proposte {
       nota: b.nota.trim(), progetto: { id: d.sorgente.id, nome: d.generali.nome || "", file: d.sorgente.file || "" },
       sal: { numero: t.numero, nuovo: t.nuovo, data: b.data }, voci,
     };
+  }
+
+  /** Il file con le quantità da dare a chi usa ComputoPro: {nome, testo, fatto()}; `fatto` si chiama quando è stato condiviso o
+   *  scaricato. Senza modifiche è identico a quello di prima: arrivato due volte, ComputoPro lo riconosce. */
+  prepara(d, autore) {
+    const b = this.di(d);
+    this.ricordaNome(autore);
+    const uguale = b.stato === "condivisa" && b.pacco?.autore === autore.trim();
+    const pacco = uguale ? b.pacco : this.componi(d, b, autore);
+    return {
+      nome: `SAL dal telefono - ${b.file.replace(/[\\/:*?"<>|]/g, "_")} - ${b.id}${ESTENSIONE_CONDIVISA}`,
+      testo: JSON.stringify(pacco, null, 1),
+      fatto: () => {
+        Object.assign(b, { stato: "condivisa", problema: "", esito: null, pacco, inviata: pacco.inviata,
+          condivisa: `${pacco.id}@${pacco.inviata}` });
+        this.salva();
+        this.avvisa();
+      },
+    };
+  }
+
+  /** Aprendo un progetto da un file: se contiene già le quantità condivise da qui, sono state accettate. */
+  riscontra(d) {
+    const b = this.bozze[d.sorgente.id];
+    if (!b?.condivisa || !d.sal.ricevuti.includes(b.condivisa)) return;
+    b.condivisa = null;
+    b.esito = { stato: "accettata", motivo: "", quando: d.sorgente.modificato || d.generato, numero: b.numero };
+    if (b.stato === "condivisa") Object.assign(b, { stato: "bozza", valori: {}, nota: "" });      // (se no è già cambiata)
+    this.salva();
+    this.avvisa();
   }
 
   /** Mette la bozza in partenza e la spedisce. Senza rete resta in coda e parte da sola. Restituisce lo stato finale. */

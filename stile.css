@@ -290,6 +290,7 @@ button:disabled { opacity: .5; cursor: default; }
 .modulo .testo-errore { margin-top: 10px; }
 .stato-invio { color: var(--tenue); }
 .stato-invio.coda { color: var(--ambra); }
+.stato-invio.condivisa { color: var(--testo); }
 .stato-invio.inviata { color: var(--verde); font-weight: 600; }
 
 /* ---------------------------------------------------------- grafico, Gantt e tabelle --- */

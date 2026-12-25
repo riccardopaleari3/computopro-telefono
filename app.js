@@ -178,7 +178,8 @@ function disegnaProgetto(r, f) {
   const base = indirizzo(f.nome, "");
   const v = SCHEDE[r.scheda][1]({
     d, base, parti: r.parti, memoria: memorie.get(f.nome), ridisegna: disegna, app: azioni, proposte, nomeFile: f.nome,
-    soloLettura: f.origine === DA_FILE,
+    daFile: f.origine === DA_FILE,
+    nomeSal: f.origine === DA_FILE ? String(d.sorgente.file || f.etichetta).replace(/\.json$/i, "") : f.nome,
     quandoAggiornato: "Salvato sul PC " + quando(d.sorgente.modificato || d.generato),
   });
   const nome = nomeProgetto(d, f.etichetta ?? f.nome);
@@ -265,7 +266,7 @@ function scegliFile() {
   el("file-scelto").click();
 }
 
-/** Il file resta sul telefono (copia offline) e si apre in sola consultazione. */
+/** Il file resta sul telefono (copia offline): si consulta e ci si scrivono le quantità del SAL. */
 async function apriScelto(file) {
   if (!file) return;
   let nome;
@@ -287,9 +288,36 @@ async function apriScelto(file) {
     return;
   }
   if (!nome) return;
+  proposte.riscontra(sincronia.file.get(nome).dati);
   navigator.storage?.persist?.();
   el("scelta").close();
   if (percorso().progetto !== nome) location.hash = indirizzo(nome);   // (se è già aperto si resta dove si era)
+}
+
+// ======================================================================== condividere un file ===
+const fileDiTesto = (nome, testo) => new File([testo], nome, { type: "text/plain" });
+
+function puoCondividere() {
+  try { return navigator.canShare({ files: [fileDiTesto("prova.txt", "prova")] }); } catch { return false; }
+}
+
+/** Apre il «Condividi» del telefono oppure, con `scarica`, mette il file nei Download. false se si rinuncia. */
+async function mandaFile(nome, testo, scarica) {
+  const file = fileDiTesto(nome, testo);
+  if (!scarica) {
+    try {
+      await navigator.share({ files: [file], title: nome });
+      return true;
+    } catch (errore) {
+      if (errore.name === "AbortError") return false;
+      alert("Il telefono non riesce a condividere il file: usa «Scarica il file» e mandalo dai Download.");
+      return false;
+    }
+  }
+  const url = URL.createObjectURL(file);
+  h("a", { href: url, download: nome }).click();
+  setTimeout(() => URL.revokeObjectURL(url), 60000);
+  return true;
 }
 
 // ==================================================================================== azioni ===
@@ -317,6 +345,8 @@ const azioni = {
   accedi: () => accedi(),
   collegato: () => dropbox.collegato(),
   apriFile: scegliFile,
+  puoCondividere,
+  mandaFile,
   async togli(nome) {
     if (!confirm("Tolgo questo progetto dal telefono? Per rivederlo dovrai riaprire il file.")) return;
     await sincronia.togli(nome);

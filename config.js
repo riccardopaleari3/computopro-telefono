@@ -15,10 +15,12 @@ export const ESTENSIONE_COMPRESSA = ".mobile.json.gz";
 export const LIMITE_FILE = 80 * 1024 * 1024;
 // Le quantità del SAL inviate dal telefono e la cartella in cui ComputoPro le mette dopo averle ricevute (proposte_sal.py).
 export const ESTENSIONE_PROPOSTA = ".sal.json";
+// Le stesse quantità quando si condividono come file: Chrome su Android non lascia condividere i .json, i .txt sì.
+export const ESTENSIONE_CONDIVISA = ".sal.txt";
 export const CARTELLA_RICEVUTI = "SAL ricevuti";
 
 // Se cambi un file dell'app aumenta questo numero QUI e in sw.js: i telefoni si accorgono così della versione nuova.
-export const VERSIONE_APP = "1.2";
+export const VERSIONE_APP = "1.3";
 // La versione più recente del file dei progetti (vedi SCHEMA_MOBILE.md) che questa app sa leggere.
 export const SCHEMA_CONOSCIUTO = 1;
 

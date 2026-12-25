@@ -146,9 +146,9 @@ function vistaConfronto({ d, memoria, ridisegna }) {
 }
 
 // ============================================================= impostazioni e informazioni ===
-function vistaImpostazioni({ app, soloLettura, nomeFile }) {
+function vistaImpostazioni({ app, daFile, nomeFile }) {
   return { titolo: "Impostazioni", corpo: [
-    soloLettura ? riquadro("Questo progetto", h("p", null, "È aperto da un file: si consulta soltanto e non si aggiorna da solo. "
+    daFile ? riquadro("Questo progetto", h("p", null, "È aperto da un file: non si aggiorna da solo. "
       + "Quando chi lo ha condiviso lo modifica, apri di nuovo il file."),
     h("button.pieno", { type: "button", onclick: app.apriFile }, "Apri la versione aggiornata"),
     h("button.leggero", { type: "button", onclick: () => app.togli(nomeFile) }, "Togli dal telefono"))
@@ -163,7 +163,7 @@ function vistaImpostazioni({ app, soloLettura, nomeFile }) {
       + "PC restano dove sono."), h("button.leggero.pericolo", { type: "button", onclick: app.esci }, "Esci da Dropbox"))] };
 }
 
-function vistaInformazioni({ d, app, soloLettura }) {
+function vistaInformazioni({ d, app, daFile }) {
   return { titolo: "Informazioni", corpo: [
     h("section.riquadro.marchio", null, h("img", { src: "logo.svg", alt: "", width: 72, height: 72 }), h("h2", null, "ComputoPro"),
       h("p.nota", null, "App per il cantiere")),
@@ -172,10 +172,10 @@ function vistaInformazioni({ d, app, soloLettura }) {
       coppia("Salvato con", `${d.programma.nome || "ComputoPro"} ${d.programma.versione || ""}`))),
     riquadro("Questo progetto", coppie(coppia("File sul PC", d.sorgente.file || "—", false, "lunga"),
       coppia("Salvato", d.sorgente.modificato ? quando(d.sorgente.modificato) : "—", false, "lunga"),
-      coppia(soloLettura ? "File creato" : "Inviato al telefono", quando(d.generato), false, "lunga"),
-      soloLettura ? null : coppia("Ultimo controllo", app.controllato() ? quando(app.controllato()) : "—", false, "lunga"))),
-    riquadro("Riservatezza", h("p", null, soloLettura ? "Il progetto resta su questo telefono: l'app non lo manda a nessuno e non "
-      + "modifica il file da cui l'hai aperto." : "I progetti passano solo tra il tuo Dropbox e questo telefono. L'app vede "
+      coppia(daFile ? "File creato" : "Inviato al telefono", quando(d.generato), false, "lunga"),
+      daFile ? null : coppia("Ultimo controllo", app.controllato() ? quando(app.controllato()) : "—", false, "lunga"))),
+    riquadro("Riservatezza", h("p", null, daFile ? "Il progetto resta su questo telefono e il file da cui l'hai aperto non cambia. "
+      + "Esce solo il file con le quantità del SAL, quando sei tu a condividerlo." : "I progetti passano solo tra il tuo Dropbox e questo telefono. L'app vede "
       + "soltanto la sua cartella e non modifica i progetti: può solo inviare le quantità del SAL, che si controllano su ComputoPro."))] };
 }
 
